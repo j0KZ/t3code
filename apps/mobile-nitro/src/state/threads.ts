@@ -312,6 +312,10 @@ function updateComposerSettings(
   appAtomRegistry.set(atom, patch(appAtomRegistry.get(atom)));
 }
 
+export function stageThreadModel(ref: ThreadRef, modelSelection: ModelSelection) {
+  updateComposerSettings(ref, (current) => ({ ...current, modelSelection }));
+}
+
 /**
  * Sets the thread's model, as apps/mobile's selectThreadModel does: a pick on the thread's own
  * provider instance is saved on the thread at once; one on another instance replaces the live
@@ -319,7 +323,7 @@ function updateComposerSettings(
  */
 export function selectThreadModel(ref: ThreadRef, modelSelection: ModelSelection) {
   const pick = { ...modelSelection };
-  updateComposerSettings(ref, (current) => ({ ...current, modelSelection: pick }));
+  stageThreadModel(ref, pick);
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (thread?.modelSelection.instanceId !== pick.instanceId) return;
   void runAtomCommand(appAtomRegistry, threadEnvironment.setModelSelection, {

@@ -1,6 +1,9 @@
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
-import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
+import {
+  hasPendingMergeBack,
+  resolveReplyModelSelection,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWorkingStartedAt,
@@ -124,10 +127,16 @@ import {
   useEnvironmentScope,
 } from "../../state/server.ts";
 import { shellEnvironment } from "../../state/shell.ts";
-import { resumeThreadRun, stopThread, useThreadRunControls } from "../../state/threadRun.ts";
+import {
+  composerDraftKey,
+  resumeThreadRun,
+  stopThread,
+  useThreadRunControls,
+} from "../../state/threadRun.ts";
 import { type PendingThreadMessage, threadPendingMessageAtom } from "../../state/threadOutbox.ts";
 import {
   composerSettingsAtom,
+  stageThreadModel,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -2158,7 +2167,24 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       workspaceRoot: cwd,
       canQuote,
       canQuoteBase,
-      onQuote: (citation) => insertComposerCitation(threadRef, citation),
+      onQuote: (citation, originalRunId) => {
+        if (!originalRunId) return insertComposerCitation(threadRef, citation);
+        const selection = resolveReplyModelSelection(
+          appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(threadRef))?.projection,
+          originalRunId,
+          appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)),
+        );
+        if (!selection || composerDraftKey(threadRef) !== scopedThreadKey(threadRef)) {
+          void showAlert(
+            mNow(msg("Reply with the original model")),
+            mNow(msg("The original model or its settings are unavailable for this reply.")),
+          );
+          return false;
+        }
+        if (!insertComposerCitation(threadRef, citation)) return false;
+        stageThreadModel(threadRef, selection);
+        return true;
+      },
       copyWorkRow: (request, onCopied) => {
         let coordinator = workRowCopyRef.current;
         if (coordinator === null) {

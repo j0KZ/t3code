@@ -88,7 +88,7 @@ import {
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
   ResponseContextRecord,
@@ -156,6 +156,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   getUserQueuedThreadRuns,
+  resolveReplyModelSelection,
   hasPendingMergeBack,
   threadCanSteer,
   threadSupportsProviderHandoff,
@@ -914,17 +915,6 @@ export default function ChatView(props: ChatViewProps) {
     return inserted;
   };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
-  const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
-    const accepted = composerRef.current?.replyToResponse(response) ?? false;
-    if (!accepted) {
-      toastManager.add({
-        type: "warning",
-        title: gt`The composer is not ready`,
-        description: gt`Try replying after the connection or pending input is resolved.`,
-      });
-    }
-    return accepted;
-  });
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);
   const [optimisticBlobPreviews] = useState(createOptimisticBlobPreviews);
   const [heldOptimisticUserMessages, setHeldOptimisticUserMessages] = useState(() =>
@@ -3649,6 +3639,47 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const replyToResponseStable = useStableCallback(
+    (response: ResponseContextRecord, originalRunId?: RunId) => {
+      let selection: ModelSelection | null = null;
+      if (originalRunId) {
+        selection = resolveReplyModelSelection(
+          serverProjection,
+          originalRunId,
+          serverConfig && { ...serverConfig, providers: providerStatuses },
+        );
+        if (
+          !selection ||
+          multipleModelSelections !== null ||
+          queuedRunEdit.isEditing ||
+          isSendBusy ||
+          getModelDisabledReason(selection.instanceId, selection.model)
+        ) {
+          toastManager.add({
+            type: "warning",
+            title: gt`The original model or its settings are unavailable for this reply.`,
+          });
+          return false;
+        }
+      }
+      const accepted = composerRef.current?.replyToResponse(response) ?? false;
+      if (!accepted) {
+        toastManager.add({
+          type: "warning",
+          title: gt`The composer is not ready`,
+          description: gt`Try replying after the connection or pending input is resolved.`,
+        });
+      }
+      if (accepted && selection) {
+        cancelHeldComposerSend(composerDraftTargetKey);
+        useComposerDraftStore.getState().setModelSelection(composerDraftTarget, selection, {
+          explicit: true,
+          replaceOptions: true,
+        });
+      }
+      return accepted;
+    },
+  );
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,

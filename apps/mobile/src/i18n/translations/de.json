@@ -2613,6 +2613,8 @@
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Gerät ansehen", "other": [["count"], " Geräte ansehen"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Browser ansehen", "other": [["count"], " Browser-Tabs ansehen"] }]],
   "46215f972e430c49": "Gast",
+  "89fc186df61134d5": "Mit dem ursprünglichen Modell antworten",
+  "2dd51b7b8432ec8d": "Das ursprüngliche Modell oder seine Einstellungen sind für diese Antwort nicht verfügbar.",
   "6852a074969dc277": "Noch keine Unterhaltung",
   "6b6c65f2ed1d5b86": "Bitte den Agenten, das Repository zu untersuchen, einen Befehl auszuführen oder den aktiven Thread fortzusetzen.",
   "f3867dc4375508d8": "Nebenchats",

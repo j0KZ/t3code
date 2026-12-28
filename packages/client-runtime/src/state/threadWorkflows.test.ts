@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 import {
   canForkProjectedAssistantItem,
+  resolveReplyModelSelection,
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
   queuedRunMoves,
@@ -35,6 +39,66 @@ const capabilities = (input?: {
   }) as never;
 
 describe("thread workflows", () => {
+  it("replies to the selected turn without falling back to a later pick or an unavailable effort", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const selections = [
+      { instanceId: codex, model: "gpt", options: [{ id: "reasoningEffort", value: "high" }] },
+      { instanceId: claude, model: "sonnet" },
+      { instanceId: codex, model: "gpt", options: [{ id: "reasoningEffort", value: "low" }] },
+    ];
+    const projection = {
+      thread: {
+        id: "thread",
+        projectId: "project",
+        providerInstanceId: codex,
+        activeProviderThreadId: "current",
+      },
+      runs: selections.map((modelSelection, index) => ({
+        threadId: "thread",
+        id: String(index),
+        modelSelection,
+        providerInstanceId: modelSelection.instanceId,
+      })),
+      providerThreads: [{ id: "current", appThreadId: "thread", providerSessionId: null }],
+      providerSessions: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const reply = (index: number, efforts = ["high", "low"], installed = true) =>
+      resolveReplyModelSelection(projection, RunId.make(String(index)), {
+        settings: DEFAULT_SERVER_SETTINGS,
+        providers: [codex, claude].map((instanceId) => ({
+          instanceId,
+          driver: instanceId,
+          enabled: true,
+          installed,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: instanceId === codex ? "gpt" : "sonnet",
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    type: "select",
+                    id: "reasoningEffort",
+                    label: "Reasoning",
+                    options: efforts.map((id) => ({ id, label: id })),
+                    currentValue: "low",
+                  },
+                ],
+              },
+            },
+          ],
+        })) as unknown as ServerConfig["providers"],
+      });
+    expect(reply(0)).toEqual(selections[0]);
+    expect(reply(1)).toEqual(selections[1]);
+    expect(reply(2)).toEqual(selections[2]);
+    expect(reply(3)).toBeNull();
+    expect(reply(0, ["low"])).toBeNull();
+    expect(reply(1, [], false)).toBeNull();
+  });
+
   it.each([
     ["queue only", { queued: true }, false, false, false],
     ["session still attaching", undefined, false, false, true],

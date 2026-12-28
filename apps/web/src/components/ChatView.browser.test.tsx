@@ -1643,6 +1643,78 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
+it("stages a reply to an earlier model with its effort, text and attachment intact", async () => {
+  await page.viewport(1180, 840);
+  const history = coldClaudeThread("review");
+  const original = {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-5.4",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  };
+  const thread = {
+    ...history,
+    runs: history.runs.map((run, index) =>
+      index === 0
+        ? { ...run, providerInstanceId: original.instanceId, modelSelection: original }
+        : run,
+    ),
+  };
+  const codex = {
+    ...CODEX_PROVIDER,
+    models: CODEX_PROVIDER.models.map((model) => ({
+      ...model,
+      capabilities: {
+        optionDescriptors: [
+          {
+            type: "select",
+            id: "reasoningEffort",
+            label: "Reasoning",
+            options: [
+              { id: "low", label: "Low" },
+              { id: "high", label: "High" },
+            ],
+            currentValue: "low",
+          },
+        ],
+      },
+    })),
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CLAUDE_PROVIDER, codex],
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Answer 0 for review.")).toBeVisible();
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  const image = page.getByRole("img", { name: "shot.png" });
+  await expect.element(image).toBeVisible();
+  await insertText("Can you check this change?");
+  await page.getByRole("button", { name: "Reply to this response" }).first().click();
+  await expect
+    .element(page.getByRole("button", { name: "Claude Opus 4.6", exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Reply with the original model" }).first().click();
+  await expect.element(page.getByRole("button", { name: /GPT-5\.4/ }).first()).toBeVisible();
+  await expect.element(image).toBeVisible();
+  await expect.element(editor).toHaveTextContent("Can you check this change?");
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const draft = useComposerDraftStore.getState().getComposerDraft(ref);
+  expect(draft?.activeProvider).toBe(original.instanceId);
+  expect(draft?.modelSelectionByProvider[original.instanceId]).toEqual(original);
+  expect(draft?.replyTo?.citation.text).toContain("Answer 0 for review.");
+  expect(
+    dispatchedCommands().filter(
+      (c) => c.type === "message.dispatch" || c.type === "thread.model-selection.set",
+    ),
+  ).toEqual([]);
+});
+
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {

@@ -7,8 +7,11 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { MessageId, type RunId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  canForkProjectedAssistantItem,
+  replyRunId,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
   agentGitDirectories,
@@ -18,7 +21,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, ReplyAllIcon, ReplyIcon } from "lucide-react";
 import {
   captureAssistantMessageOpening,
   type AssistantCitationSourceAnchor,
@@ -306,7 +309,11 @@ function AssistantMessageMeta({
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
-        <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+        <AssistantReplyButton
+          message={message}
+          itemId={projectedItem.sourceItemId}
+          runId={ctx.threadRef ? replyRunId(projectedItem, ctx.threadRef.threadId) : null}
+        />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
@@ -328,13 +335,21 @@ function AssistantMessageMeta({
   );
 }
 
-function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {
+function AssistantReplyButton({
+  message,
+  itemId,
+  runId,
+}: {
+  message: ChatMessage;
+  itemId: TurnItemId;
+  runId: RunId | null;
+}) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const { threadRef, onReplyToResponse } = ctx;
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
-  const reply = (ownerDocument: Document) => {
+  const reply = (ownerDocument: Document, originalRunId?: RunId) => {
     // The meta row can sit below trailing tool rows, so the message may be virtualized away.
     const source = [
       ...ownerDocument.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
@@ -346,34 +361,52 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
     );
     const opening = captureAssistantMessageOpening(source ?? null, message.text);
     if (!opening) return;
-    onReplyToResponse(
-      responseContextRecord({
-        citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
-        itemId,
-        subagents: readResponseSubagents(threadRef, itemId),
-      }),
-    );
+    const response = responseContextRecord({
+      citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
+      itemId,
+      subagents: readResponseSubagents(threadRef, itemId),
+    });
+    if (originalRunId) onReplyToResponse(response, originalRunId);
+    else onReplyToResponse(response);
   };
-
+  const label = gt`Reply with the original model`;
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          onClick={(event) => reply(event.currentTarget.ownerDocument)}
-          aria-label={gt`Reply to this response`}
-        />
-      }
-      label={
-        <>
-          <T>Reply to this response</T>
-        </>
-      }
-    >
-      <ReplyIcon className="size-3" />
-    </SharedTooltipTrigger>
+    <>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onClick={(event) => reply(event.currentTarget.ownerDocument)}
+            aria-label={gt`Reply to this response`}
+          />
+        }
+        label={
+          <>
+            <T>Reply to this response</T>
+          </>
+        }
+      >
+        <ReplyIcon className="size-3" />
+      </SharedTooltipTrigger>
+      {runId ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              onClick={(event) => reply(event.currentTarget.ownerDocument, runId)}
+              aria-label={label}
+            />
+          }
+          label={label}
+        >
+          <ReplyAllIcon className="size-3" />
+        </SharedTooltipTrigger>
+      ) : null}
+    </>
   );
 }
 
