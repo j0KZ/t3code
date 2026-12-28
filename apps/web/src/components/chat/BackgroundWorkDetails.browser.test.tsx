@@ -32,7 +32,7 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
 });
 
 import { render } from "../../../test/render";
-import { backgroundWorkNowItems } from "./ThreadActivityBanners";
+import { backgroundWorkNowItems, goalNowItem } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
 it("offers to open a subagent running in a linked environment", async () => {
@@ -235,4 +235,36 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
   await expect.element(timer).toBeVisible();
   // Every tick inside an alert is announced again.
   expect(timer.element().closest("[aria-live], [role]")?.getAttribute("role")).not.toBe("alert");
+});
+
+it("opens a truncated goal and copies the full objective without sending a command", async () => {
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const onSendCommand = vi.fn(async () => {});
+  const objective = `Read this first.
+${"Check the result. ".repeat(120)}
+Last line.`;
+  await using screen = await render(
+    <div style={{ width: 360 }}>
+      <ThreadNow
+        attention={null}
+        work={null}
+        goal={goalNowItem({
+          threadId: ThreadId.make("parent"),
+          goal: { status: "active", objective, tokensUsed: 500000 },
+          driver: ProviderDriverKind.make("codex"),
+          isWorking: true,
+          locale: undefined,
+          onSendCommand,
+        })}
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: /Pursuing goal/ }).click();
+  const popup = page.getByRole("dialog", { name: "Goal objective" });
+  await expect.element(popup).toBeVisible();
+  expect(popup.element().textContent).toContain(objective);
+  await popup.getByRole("button", { name: "Copy goal" }).click();
+  await expect.element(popup.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(write).toHaveBeenCalledWith(objective);
+  expect(onSendCommand).not.toHaveBeenCalled();
 });

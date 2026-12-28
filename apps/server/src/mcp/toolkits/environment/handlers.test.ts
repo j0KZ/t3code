@@ -355,3 +355,18 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.live("t3_environment_read exposes available temperature sensors alongside machine load", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_environment_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const response = result.at(-1)?.result;
+    const host = yield* HostResources.HostResources;
+    const snapshot = yield* host.read;
+    expect(response).toMatchObject({
+      machine: { temperatures: snapshot.temperatures, cpuCount: snapshot.cpuCount },
+    });
+  }).pipe(Effect.provide(layerEnvironment())),
+);

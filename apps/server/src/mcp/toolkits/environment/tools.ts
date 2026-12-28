@@ -5,7 +5,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
-import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
+import { HostPressureLevel, HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
@@ -62,6 +62,7 @@ const Machine = Schema.Struct({
       "Whether work here is stalling, by cause. `none` is fine even when busy; `elevated` slows agents; `severe` stalls or fails them.",
   }),
   cpuCount: Schema.Number,
+  temperatures: HostResourcesSnapshot.fields.temperatures,
   cpuUsedPercent: Schema.NullOr(Schema.Number),
   memoryAvailableGb: Schema.Number,
   memoryTotalGb: Schema.Number,
@@ -70,7 +71,7 @@ const Machine = Schema.Struct({
 const EnvironmentReadTool = Tool.make("t3_environment_read", {
   ...shared,
   description:
-    "Read this server's identity, preferences and current machine load. To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
+    "Read this server's identity, preferences, machine load and temperatures in °C. Compare `machine` across linked environments to choose the least loaded. Providers and models: `orchestrator_capabilities`.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,

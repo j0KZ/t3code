@@ -224,6 +224,7 @@ import { PopoverCreateHandle } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
+import { MachineTemperatures } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
@@ -578,4 +579,24 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("shows the hottest sensor and discloses every available reading", async () => {
+  await using screen = await render(
+    <MachineTemperatures
+      temperatures={[
+        { label: "GPU 0", celsius: 55.5 },
+        { label: "CPU", celsius: 44 },
+      ]}
+    />,
+  );
+  const row = screen.getByRole("img", { name: /Temperature: GPU 0 55.5 °C, CPU 44 °C/ });
+  await expect.element(row).toBeVisible();
+  expect(row.element().textContent).toContain("GPU 0 55.5 °C");
+  await row.hover();
+  await expect.element(page.getByText("CPU 44 °C", { exact: true })).toBeVisible();
+  await screen.rerender(<MachineTemperatures temperatures={[]} />);
+  await expect.element(screen.getByRole("img", { name: "Temperature: Unavailable" })).toBeVisible();
+  await screen.rerender(<MachineTemperatures temperatures={undefined} />);
+  await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
 });

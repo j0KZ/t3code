@@ -134,6 +134,12 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+export const HostTemperature = Schema.Struct({
+  label: TrimmedNonEmptyString,
+  celsius: Schema.Finite,
+});
+export type HostTemperature = typeof HostTemperature.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -145,6 +151,8 @@ export const HostResourcesSnapshot = Schema.Struct({
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Mounted local storage volumes on the host; absent from older servers or when unreadable. */
   disks: Schema.optionalKey(Schema.Array(HostDiskSnapshot)),
+  /** Hottest first. Empty if no sensors are readable, absent from older servers. */
+  temperatures: Schema.optionalKey(Schema.Array(HostTemperature)),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

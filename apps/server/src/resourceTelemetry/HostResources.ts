@@ -34,6 +34,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Config from "../config.ts";
+import * as HostTemperatures from "./HostTemperatures.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -713,6 +714,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   const probes = yield* HostSystemProbes;
   const config = yield* Config.ServerConfig;
   const scope = yield* Scope.Scope;
+  const temperatures = yield* HostTemperatures.make();
   const levels = yield* Ref.make(CALM);
   const severeSince = yield* Ref.make<HostPressureSevereSince>({});
   const macWarning = yield* Ref.make<{ since: number; lastSeen: number; critical: boolean } | null>(
@@ -1387,7 +1389,9 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
-    const { disk, disks } = yield* sampleDisks;
+    const [{ disk, disks }, readings] = yield* Effect.all([sampleDisks, temperatures], {
+      concurrency: 2,
+    });
     yield* Ref.set(lastSnapshotCpu, cpu);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
@@ -1397,6 +1401,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       totalMemoryBytes,
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
+      temperatures: readings,
       ...(disks.length > 0 ? { disks } : {}),
     };
   });

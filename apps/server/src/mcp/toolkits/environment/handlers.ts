@@ -284,6 +284,7 @@ const machine = Effect.gen(function* () {
       disk: pressure.disk,
     },
     cpuCount: snapshot.cpuCount,
+    ...(snapshot.temperatures === undefined ? {} : { temperatures: snapshot.temperatures }),
     cpuUsedPercent:
       snapshot.cpuUtilization === null ? null : Math.round(snapshot.cpuUtilization * 100),
     memoryAvailableGb: gigabytes(snapshot.availableMemoryBytes),

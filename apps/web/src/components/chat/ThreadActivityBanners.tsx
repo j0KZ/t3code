@@ -22,6 +22,7 @@ import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-lab
 import * as DateTime from "effect/DateTime";
 import { mSource, msg, T, Var } from "gt-react";
 import {
+  ChevronDownIcon,
   CircleDashedIcon,
   CircleStopIcon,
   GitBranchIcon,
@@ -40,6 +41,7 @@ import { UserExclamationIcon } from "../UserExclamationIcon";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+import { MessageCopyButton } from "./MessageCopyButton";
 import type { ThreadNowItem } from "./ThreadNow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -145,21 +147,39 @@ export function goalNowItem(
     icon: <TargetIcon />,
     title: (
       <Popover>
-        <PopoverTrigger openOnHover render={<InlineButton />}>
-          {presentation.title}
-          {presentation.usage === null ? null : ` · ${presentation.usage}`}
+        <PopoverTrigger openOnHover render={<InlineButton className="max-w-full align-bottom" />}>
+          <span className="shrink-0 max-w-[85%] truncate">
+            {presentation.title}
+            {presentation.usage === null ? null : ` · ${presentation.usage}`}
+          </span>
+          <ChevronDownIcon aria-hidden className="shrink-0" />
+          <span className="ms-0.5 truncate font-normal text-muted-foreground/60 light:text-muted-foreground/80">
+            {presentation.objective}
+          </span>
         </PopoverTrigger>
         <PopoverPopup
           side="top"
-          width="md"
+          align="start"
+          width="lg"
           padding="compact"
           aria-label={resolve(msg("Goal objective"))}
+          touchBackdrop
         >
-          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{presentation.objective}</p>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {resolve(msg("Goal objective"))}
+            </span>
+            <MessageCopyButton text={presentation.objective} label={resolve(msg("Copy goal"))} />
+          </div>
+          <p
+            dir="auto"
+            className="max-h-[min(50dvh,24rem)] overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere select-text text-sm"
+          >
+            {presentation.objective}
+          </p>
         </PopoverPopup>
       </Popover>
     ),
-    description: presentation.objective,
     actions: controls.canClear ? (
       <>
         {controls.canResume ? (

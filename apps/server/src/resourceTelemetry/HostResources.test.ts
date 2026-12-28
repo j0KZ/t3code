@@ -16,6 +16,11 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Config from "../config.ts";
 import * as HostResources from "./HostResources.ts";
+import {
+  make as makeTemperatures,
+  macTemperatures,
+  nvidiaTemperatures,
+} from "./HostTemperatures.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "./windowsFixedDrives.ts";
 
@@ -140,6 +145,16 @@ const linuxHost = (
     Layer.provide(
       Layer.mergeAll(
         FileSystem.layerNoop({
+          readDirectory: (path) =>
+            Effect.succeed(
+              Array.from(
+                new Set(
+                  Object.keys(files)
+                    .filter((file) => file.startsWith(`${path}/`))
+                    .map((file) => file.slice(path.length + 1).split("/")[0]!),
+                ),
+              ),
+            ),
           readFileString: (path) => {
             const values = files[path];
             if (!values) {
@@ -178,10 +193,75 @@ const read = Effect.gen(function* () {
 });
 
 describe("HostResources.layer", () => {
+  it.effect("reports valid hardware temperatures by component, hottest first", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* read;
+      expect(snapshot.temperatures).toEqual([
+        { label: "GPU", celsius: 61.5 },
+        { label: "CPU", celsius: 48 },
+        { label: "NVMe", celsius: 38.2 },
+      ]);
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          ...unlimitedCgroup,
+          "/sys/class/hwmon/hwmon0/name": ["coretemp\n"],
+          "/sys/class/hwmon/hwmon0/temp1_input": ["42500"],
+          "/sys/class/hwmon/hwmon0/temp2_input": ["48000"],
+          "/sys/class/hwmon/hwmon0/temp3_input": ["invalid"],
+          "/sys/class/hwmon/hwmon0/temp4_input": ["255000"],
+          "/sys/class/hwmon/hwmon0/temp1_max": ["95000"],
+          "/sys/class/hwmon/hwmon1/name": ["nvme"],
+          "/sys/class/hwmon/hwmon1/temp1_input": ["38200"],
+          "/sys/class/thermal/thermal_zone0/type": ["gpu-thermal"],
+          "/sys/class/thermal/thermal_zone0/temp": ["61500"],
+          "/sys/class/thermal/thermal_zone1/type": ["x86_pkg_temp"],
+          "/sys/class/thermal/thermal_zone1/temp": ["44000"],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("a stalled GPU driver cannot suppress other sensors or stall a host snapshot", () =>
+    Effect.gen(function* () {
+      const sample = yield* makeTemperatures();
+      const fiber = yield* Effect.forkChild(sample);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Fiber.join(fiber)).toEqual([{ label: "CPU", celsius: 41 }]);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make(() => Effect.never),
+      ),
+      Effect.provide(
+        FileSystem.layerNoop({
+          exists: () => Effect.succeed(true),
+          readDirectory: (path) =>
+            Effect.succeed(path === "/sys/class/thermal" ? ["thermal_zone0"] : []),
+          readFileString: (path) =>
+            Effect.succeed(path.endsWith("/type") ? "cpu-thermal" : "41000"),
+        }),
+      ),
+    ),
+  );
+
+  it("keeps available GPU readings when another driver sensor is missing", () => {
+    expect(nvidiaTemperatures("0, 35.80\n1, N/A\n2, 64\n3, 0\n")).toEqual([
+      { label: "GPU 0", celsius: 35.8 },
+      { label: "GPU 2", celsius: 64 },
+    ]);
+    expect(macTemperatures('{"temp":{"cpu_temp_avg":null,"gpu_temp_avg":45.48}}')).toEqual([
+      { label: "GPU", celsius: 45.5 },
+    ]);
+    expect(macTemperatures("unavailable")).toEqual([]);
+  });
+
   it.effect("reports the CPU quota and usage of the server's cgroup", () =>
     Effect.gen(function* () {
       const snapshot = yield* read;
 
+      expect(snapshot.temperatures).toEqual([]);
       // One CPU of quota, 150 ms of it used during the 200 ms sample.
       assert.strictEqual(snapshot.cpuCount, 1);
       assert.strictEqual(snapshot.cpuUtilization, 0.75);
