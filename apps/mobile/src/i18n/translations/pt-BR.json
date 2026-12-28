@@ -2585,6 +2585,8 @@
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Ver dispositivo", "one": ["Ver ", ["count"], " dispositivo"], "other": ["Ver ", ["count"], " dispositivos"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Ver navegador", "one": ["Ver ", ["count"], " aba do navegador"], "other": ["Ver ", ["count"], " abas do navegador"] }]],
   "46215f972e430c49": "Convidado",
+  "89fc186df61134d5": "Responder com o modelo original",
+  "2dd51b7b8432ec8d": "O modelo original ou suas configurações não estão disponíveis para esta resposta.",
   "6852a074969dc277": "Nenhuma conversa ainda",
   "6b6c65f2ed1d5b86": "Peça ao agente para inspecionar o repositório, executar um comando ou continuar a thread ativa.",
   "f3867dc4375508d8": "Chats paralelos",

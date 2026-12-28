@@ -2588,6 +2588,8 @@
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Pokaż urządzenie", "other": ["Pokaż urządzenia (", ["count"], ")"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Pokaż przeglądarkę", "other": ["Pokaż karty przeglądarki (", ["count"], ")"] }]],
   "46215f972e430c49": "Gość",
+  "89fc186df61134d5": "Odpowiedz za pomocą pierwotnego modelu",
+  "2dd51b7b8432ec8d": "Pierwotny model lub jego ustawienia są niedostępne dla tej odpowiedzi.",
   "6852a074969dc277": "Brak rozmowy",
   "6b6c65f2ed1d5b86": "Poproś agenta o zbadanie repo, uruchomienie polecenia lub kontynuowanie aktywnego wątku.",
   "f3867dc4375508d8": "Czaty boczne",

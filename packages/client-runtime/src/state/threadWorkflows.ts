@@ -1,8 +1,16 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  isModelHidden,
+  isProviderRunnable,
+  type ModelListSource,
+} from "@t3tools/shared/listedModels";
+import { modelSelectionsEqual, normalizeSelectionOptions } from "@t3tools/shared/model";
+import { isProviderSnapshotPickerReady } from "./providerInstanceDisplay.ts";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   isCompactionCommandMessage,
   type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
@@ -226,6 +234,49 @@ export function threadSupportsProviderHandoff(
       thread.id === projection.thread.activeProviderThreadId &&
       thread.appThreadId === projection.thread.id,
   );
+}
+
+/** Inherited history belongs to another thread and may use a different provider account. */
+export function replyRunId(
+  item: OrchestrationV2ProjectedTurnItem | undefined,
+  threadId: ThreadId,
+): RunId | null {
+  return item?.sourceThreadId === threadId && item.item.type === "assistant_message"
+    ? item.item.runId
+    : null;
+}
+
+/** Reuse the requested selection of this particular turn. Never substitute a remembered pick. */
+export function resolveReplyModelSelection(
+  projection: ProviderSessionSource | null | undefined,
+  runId: RunId,
+  source: ModelListSource | null,
+) {
+  if (!projection || !source) return null;
+  const { thread } = projection;
+  const run = projection.runs.find((candidate) => candidate.id === runId);
+  if (!run || run.threadId !== thread.id) return null;
+  const selection = run.modelSelection;
+  if (selection.instanceId !== run.providerInstanceId) return null;
+  const provider = source.providers.find((entry) => entry.instanceId === selection.instanceId);
+  const model = provider?.models.find((entry) => entry.slug === selection.model);
+  if (
+    !provider ||
+    !model ||
+    model.isLegacy ||
+    provider.subProviders?.some(
+      (entry) => entry.name === model.subProvider && entry.unavailableReason !== undefined,
+    ) ||
+    !isProviderRunnable(source, thread.projectId, provider) ||
+    !isProviderSnapshotPickerReady(provider) ||
+    isModelHidden(source.settings, provider, selection.model) ||
+    (selection.instanceId !== thread.providerInstanceId &&
+      !threadSupportsProviderHandoff(projection))
+  )
+    return null;
+  if (selection.options?.length && !model.capabilities) return null;
+  const supported = normalizeSelectionOptions(selection, provider.driver, model.capabilities);
+  return modelSelectionsEqual(selection, supported) ? selection : null;
 }
 
 export function getUserQueuedThreadRuns(

@@ -2585,6 +2585,8 @@
   "3d82cd0e788330e4": [["count", "plural", { "=1": "Ver dispositivo", "one": ["Ver ", ["count"], " dispositivo"], "other": ["Ver ", ["count"], " dispositivos"] }]],
   "1862a9ce101c12ef": [["count", "plural", { "=1": "Ver navegador", "one": ["Ver ", ["count"], " pestaña del navegador"], "other": ["Ver ", ["count"], " pestañas del navegador"] }]],
   "46215f972e430c49": "Invitado",
+  "89fc186df61134d5": "Responder con el modelo original",
+  "2dd51b7b8432ec8d": "El modelo original o su configuración no están disponibles para esta respuesta.",
   "6852a074969dc277": "Aún no hay conversación",
   "6b6c65f2ed1d5b86": "Pide al agente que inspeccione el repositorio, ejecute un comando o continúe el hilo activo.",
   "f3867dc4375508d8": "Chats laterales",

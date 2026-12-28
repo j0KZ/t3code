@@ -9,6 +9,7 @@ import {
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
+import { replyRunId } from "@t3tools/client-runtime/state/thread-workflows";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   type SubagentThreadTarget,
@@ -56,6 +57,7 @@ import type { ThreadGuestMessage } from "@t3tools/contracts/guestShare";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import {
+  assistantMessageOpening,
   assistantCitationLabel,
   assistantCitationsToPlainText,
   collectAssistantCitations,
@@ -143,7 +145,7 @@ export interface TimelineActions {
   readonly workspaceRoot: string | null;
   readonly canQuote: boolean;
   readonly canQuoteBase: boolean;
-  readonly onQuote: (citation: AssistantCitation) => void;
+  readonly onQuote: (citation: AssistantCitation, originalRunId?: RunId) => void;
   readonly copyWorkRow: (
     request: Omit<WorkRowCopyRequest, "fetchTurnItem">,
     onCopied?: (rowId: string) => void,
@@ -977,6 +979,7 @@ const AssistantMessage = memo(function AssistantMessage(props: {
   const embedWidth = useTimelineEmbedWidth();
   const views = useState(() => new Map<string, NativeView>())[0];
   const itemId = message.projectedItem?.item.id;
+  const originalRunId = replyRunId(message.projectedItem, threadRef.threadId);
   const liveText = useAtomValue(
     message.streaming && itemId !== undefined
       ? environmentThreadDetails.assistantMessageTextAtom(threadRef, itemId)
@@ -1040,6 +1043,22 @@ const AssistantMessage = memo(function AssistantMessage(props: {
               layout={COPY_LAYOUT_30}
             >
               <Icon name="text.bubble" size={13} color={theme.iconSubtle} />
+            </Pressable>
+          ) : null}
+          {canQuote && hasText && originalRunId && !message.streaming ? (
+            <Pressable
+              onPress={() => {
+                const opening = assistantMessageOpening(shownText);
+                if (opening)
+                  onQuote(
+                    { version: 1, ...threadRef, messageId: message.id, ...opening },
+                    originalRunId,
+                  );
+              }}
+              accessibilityTitle={m(msg("Reply with the original model"))}
+              layout={COPY_LAYOUT_30}
+            >
+              <Icon name="arrow.uturn.backward" size={13} color={theme.iconSubtle} />
             </Pressable>
           ) : null}
           {message.projectedItem ? (

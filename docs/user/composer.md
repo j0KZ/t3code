@@ -75,6 +75,8 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Quote an assistant response
 
+**Reply with the original model** quotes an answer and selects the provider, model and options recorded for that turn. You can edit your draft and check the effort before sending. If the selection is no longer available, your draft stays as it was. To ask a different model about the same answer, use **Reply** on web or desktop, or **Cite** on mobile.
+
 - **Web and desktop**: Select text in an assistant message, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
 

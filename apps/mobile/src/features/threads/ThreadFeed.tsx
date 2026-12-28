@@ -116,7 +116,11 @@ import {
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { assistantMessageOpening } from "@t3tools/shared/assistantCitations";
+import {
+  canForkProjectedAssistantItem,
+  replyRunId,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -556,7 +560,7 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly canCiteInThread?: boolean;
-  readonly onCiteAssistantText?: (citation: AssistantCitation) => boolean;
+  readonly onCiteAssistantText?: (citation: AssistantCitation, originalRunId?: RunId) => boolean;
   readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
@@ -2222,7 +2226,7 @@ type AssistantMessageRowProps = {
   readonly markdownLinkHandlers: MarkdownLinkHandlers;
   readonly renderMarkdownImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
-  readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onCiteAssistantText?: (citation: AssistantCitation, originalRunId?: RunId) => void;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
@@ -2247,6 +2251,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
       : EMPTY_ASSISTANT_MESSAGE_TEXT_ATOM,
   );
   const renderedText = liveText ?? message.text;
+  const originalRunId = replyRunId(message.projectedItem, props.threadId);
   // Only an agent's reply holds a Codex question block; plans and reasoning stay as written.
   const shownMarkdown = useMemo(() => blankCodexQuestionFences(renderedText), [renderedText]);
   if (renderedText.trim().length === 0 && attachments.length === 0) {
@@ -2314,6 +2319,42 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
               projectedItem={message.projectedItem}
               sourceTitle={props.threadTitle}
             />
+          ) : null}
+          {props.onCiteAssistantText &&
+          originalRunId &&
+          !message.streaming &&
+          renderedText.trim() ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={m(msg("Reply with the original model"))}
+              onPress={() => {
+                const opening = assistantMessageOpening(shownMarkdown);
+                if (!opening) return;
+                props.onCiteAssistantText?.(
+                  {
+                    version: 1,
+                    environmentId: props.environmentId,
+                    threadId: props.threadId,
+                    messageId: message.id,
+                    ...opening,
+                  },
+                  originalRunId,
+                );
+              }}
+              className="h-7 w-7 items-center justify-center"
+              style={
+                Platform.OS === "android"
+                  ? { width: props.replyActionSize.button, height: props.replyActionSize.button }
+                  : undefined
+              }
+            >
+              <SymbolView
+                name="arrow.uturn.backward"
+                size={props.replyActionSize.icon}
+                tintColor={iconSubtleColor}
+                type="monochrome"
+              />
+            </Pressable>
           ) : null}
           <ReadAloudButton
             id={readAloudId}

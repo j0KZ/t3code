@@ -47,7 +47,10 @@ import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/sta
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
-import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
+import {
+  hasPendingMergeBack,
+  resolveReplyModelSelection,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import {
   childThreadInputsTitle,
@@ -168,6 +171,7 @@ import {
   getComposerDraftSnapshot,
   setFreshSessionPending,
   insertComposerCitation,
+  updateComposerDraftSettings,
 } from "../../state/use-composer-drafts";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import type { ComposerMediaSource } from "../../lib/composerImages";
@@ -1731,18 +1735,36 @@ function ThreadDetailBody(
     !props.draftMode?.interactionLocked;
   const canCiteAssistantText =
     canCiteInThread && !props.isSavingQueuedEdit && pendingSendOwnerKey !== props.composerDraftKey;
-  const handleCiteAssistantText = useStableCallback((citation: AssistantCitation) => {
-    if (!canCiteAssistantText || props.composerDraftKey === null) return false;
-    if (!insertComposerCitation(props.composerDraftKey, citation)) {
-      Dialog.alert(
-        gt`Could not add quote`,
-        gt`This quote would make the message too long to send. Shorten the draft or select less text.`,
-      );
-      return false;
-    }
-    composerEditorRef.current?.focus();
-    return true;
-  });
+  const handleCiteAssistantText = useStableCallback(
+    (citation: AssistantCitation, originalRunId?: RunId) => {
+      if (!canCiteAssistantText || props.composerDraftKey === null) return false;
+      const selection =
+        originalRunId && props.selectedThreadDetailRef && !editingRunId
+          ? resolveReplyModelSelection(
+              appAtomRegistry.get(
+                environmentThreadDetails.quietThreadAtom(props.selectedThreadDetailRef),
+              )?.projection,
+              originalRunId,
+              props.serverConfig,
+            )
+          : null;
+      if (originalRunId && !selection) {
+        Dialog.alert(gt`The original model or its settings are unavailable for this reply.`);
+        return false;
+      }
+      if (!insertComposerCitation(props.composerDraftKey, citation)) {
+        Dialog.alert(
+          gt`Could not add quote`,
+          gt`This quote would make the message too long to send. Shorten the draft or select less text.`,
+        );
+        return false;
+      }
+      if (selection)
+        updateComposerDraftSettings(props.composerDraftKey, { modelSelection: selection });
+      composerEditorRef.current?.focus();
+      return true;
+    },
+  );
 
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
     const draftMessage =
