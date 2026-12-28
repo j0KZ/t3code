@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tests=(
+  apps/web/src/components/ChatView.browser.test.tsx
+  apps/web/src/components/ChatView.logic.browser.test.ts
+  apps/web/src/components/ChatView.logic.test.ts
+  apps/web/src/components/ChatView.previewAttach.browser.test.tsx
+  apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx
+  apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx
+  apps/web/src/lib/assistantTextSelection.test.ts
+  apps/server/src/resourceTelemetry/HostResources.test.ts
+  apps/server/src/mcp/toolkits/environment/handlers.test.ts
+  apps/server/src/provider/AgentContextBudget.test.ts
+  apps/mobile/src/state/use-composer-drafts.test.ts
+  packages/client-runtime/src/state/threadWorkflows.test.ts
+  packages/client-runtime/src/usageSources.test.ts
+  packages/shared/src/assistantCitations.test.ts
+  packages/shared/src/usageLimits.test.ts
+)
+sources=(
+  apps/mobile-nitro/src/features/thread/{ThreadScreen,Timeline}.tsx
+  apps/mobile-nitro/src/state/threads.ts
+  apps/mobile/src/features/threads/{ThreadDetailScreen,ThreadFeed}.tsx
+  apps/web/src/components/ChatView.tsx
+  apps/web/src/components/chat/{TimelineAssistantRows,ThreadActivityBanners,ThreadDetailsMachineLoad}.tsx
+  apps/web/src/components/chat/timelineRowContext.ts
+  apps/web/src/lib/assistantTextSelection.ts
+  apps/server/src/resourceTelemetry/{HostResources,HostTemperatures}.ts
+  apps/server/src/mcp/toolkits/environment/{handlers,tools}.ts
+  packages/client-runtime/src/state/threadWorkflows.ts
+  packages/contracts/src/resourceTelemetry.ts
+  packages/shared/src/assistantCitations.ts
+)
+# Vitest filters can silently match fewer files after an upstream rename.
+for file in "${sources[@]}" "${tests[@]}"; do
+  test -f "$file" || { echo "Missing regression target $file" >&2; exit 1; }
+done
+vp exec effect-tsgo vp check "${sources[@]}" "${tests[@]}"
+vp run i18n:check apps/web apps/mobile
+vp test run --maxWorkers=1 "${tests[@]}"

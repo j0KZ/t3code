@@ -1,0 +1,110 @@
+name: Sync stable T3 Code
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-stable-main
+  cancel-in-progress: false
+
+jobs:
+  upstream:
+    if: github.repository == 'j0KZ/t3code' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+      update: ${{ steps.release.outputs.update }}
+    steps:
+      - name: Find the latest published stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/pingdotgg/t3code/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "repos/pingdotgg/t3code/commits/$tag" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$sha?per_page=1" --jq .status)
+          case "$status" in
+            identical|behind) update=false ;;
+            ahead|diverged) update=true ;;
+            *) exit 1 ;;
+          esac
+          printf 'tag=%s\nsha=%s\nupdate=%s\n' "$tag" "$sha" "$update" >> "$GITHUB_OUTPUT"
+          echo "Upstream $tag ($sha) is $status relative to fork main ($GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: upstream
+    if: needs.upstream.outputs.update == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      tree: ${{ steps.merge.outputs.tree }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ needs.upstream.outputs.update == 'true' && '0' || '1' }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - name: Prepare candidate without moving main
+        if: needs.upstream.outputs.update == 'true'
+        id: merge
+        env:
+          TAG: ${{ needs.upstream.outputs.tag }}
+          RELEASE_SHA: ${{ needs.upstream.outputs.sha }}
+        run: |
+          bash .github/scripts/merge-stable.sh
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+      - run: vp i --frozen-lockfile
+      - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - name: Check the features retained by the fork
+        env:
+          GOMAXPROCS: "2"
+          GOMEMLIMIT: 2400MiB
+          RAYON_NUM_THREADS: "2"
+        run: |
+          git show "$GITHUB_SHA:.github/scripts/check-fork.sh" > "$RUNNER_TEMP/check-fork.sh"
+          bash "$RUNNER_TEMP/check-fork.sh"
+
+  publish:
+    needs: [upstream, test]
+    if: needs.upstream.outputs.update == 'true' && needs.test.result == 'success'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - name: Recreate the tested tree on a clean runner and fast-forward main
+        env:
+          TAG: ${{ needs.upstream.outputs.tag }}
+          RELEASE_SHA: ${{ needs.upstream.outputs.sha }}
+          TESTED_TREE: ${{ needs.test.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          bash .github/scripts/merge-stable.sh
+          test "$(git write-tree)" = "$TESTED_TREE"
+          git commit -m "chore(fork): sync stable T3 Code $TAG"
+          git push origin HEAD:refs/heads/main
