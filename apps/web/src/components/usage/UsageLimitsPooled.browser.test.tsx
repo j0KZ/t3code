@@ -76,6 +76,10 @@ it.each([
     </RegistryContext.Provider>,
   );
 
+  const disclosure = screen.getByRole("button", { name: /Claude.*Weekly/ });
+  await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+  await disclosure.click();
+  await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
   const popoverBadge = async (segment: RegExp, left: string) => {
     await screen.getByRole("button", { name: segment }).first().hover();
     // The outgoing segment's panel stays mounted while the shared popover moves.

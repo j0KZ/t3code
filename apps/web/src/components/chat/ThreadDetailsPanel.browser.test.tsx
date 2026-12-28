@@ -598,5 +598,8 @@ it("shows the hottest sensor and discloses every available reading", async () =>
   await screen.rerender(<MachineTemperatures temperatures={[]} />);
   await expect.element(screen.getByRole("img", { name: "Temperature: Unavailable" })).toBeVisible();
   await screen.rerender(<MachineTemperatures temperatures={undefined} />);
-  await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
+  const missing = screen.getByRole("img", { name: "Temperature: Unavailable" });
+  await expect.element(missing).toBeVisible();
+  await missing.hover();
+  await expect.element(page.getByText("Update the server to enable it.")).toBeVisible();
 });

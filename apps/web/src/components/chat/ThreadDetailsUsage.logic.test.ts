@@ -7,7 +7,11 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  poolSources,
+  resolveThreadDetailsLimits,
+  threadUsageGroups,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,4 +127,34 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+});
+
+it("keeps enabled logins and standalone HTTP quotas on the card across model switches", () => {
+  const second = ProviderInstanceId.make("claude_2");
+  const disabled = ProviderInstanceId.make("disabled");
+  const providers = [
+    claudeInstance(limitsAt(12)),
+    { ...claudeInstance(limitsAt(89)), instanceId: second },
+    { ...claudeInstance(limitsAt(91)), instanceId: disabled, enabled: false },
+  ];
+  const source: UsageLimitSourceSnapshot = {
+    id: UsageLimitSourceId.make("local"),
+    kind: "http",
+    label: "Local",
+    checkedAt,
+    accounts: [],
+    quotaAccounts: [
+      { id: "a", label: "Cloud", windows: limitsAt(31).windows },
+      { id: "b", label: "Cloud", windows: limitsAt(72).windows },
+      { id: "c", label: "Disabled", windows: limitsAt(93).windows, providerInstanceId: disabled },
+    ],
+  };
+  const groups = threadUsageGroups(second, providers, [source], null);
+  expect(groups.map((group) => group.windows[0]?.usedPercent)).toEqual([89, 12, 31, 72]);
+  expect(new Set(groups.map((group) => group.key)).size).toBe(4);
+  expect(
+    threadUsageGroups(instanceId, providers, [source], null).map(
+      (group) => group.windows[0]?.usedPercent,
+    ),
+  ).toEqual([12, 89, 31, 72]);
 });

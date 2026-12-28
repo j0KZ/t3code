@@ -7,6 +7,8 @@ tests=(
   apps/web/src/components/ChatView.previewAttach.browser.test.tsx
   apps/web/src/components/chat/BackgroundWorkDetails.browser.test.tsx
   apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx
+  apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts
+  apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
   apps/web/src/lib/assistantTextSelection.test.ts
   apps/server/src/resourceTelemetry/HostResources.test.ts
   apps/server/src/mcp/toolkits/environment/handlers.test.ts
@@ -24,6 +26,8 @@ sources=(
   apps/web/src/components/ChatView.tsx
   apps/web/src/components/chat/{TimelineAssistantRows,ThreadActivityBanners,ThreadDetailsMachineLoad}.tsx
   apps/web/src/components/chat/timelineRowContext.ts
+  apps/web/src/components/chat/ThreadDetailsUsage{.tsx,.logic.ts}
+  apps/web/src/components/usage/UsageLimitsPooled.tsx
   apps/web/src/lib/assistantTextSelection.ts
   apps/server/src/resourceTelemetry/{HostResources,HostTemperatures}.ts
   apps/server/src/mcp/toolkits/environment/{handlers,tools}.ts

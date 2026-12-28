@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -52,24 +53,82 @@ export function resolveThreadDetailsLimits(
   return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits: own };
 }
 
-export function resolveThreadHttpQuotas(
+interface UsageGroup {
+  readonly key: string;
+  readonly driver: ServerProvider["driver"] | undefined;
+  readonly label: string | null;
+  readonly accountLabel: string | undefined;
+  readonly windows: readonly (ServerProviderUsageWindow | LimitPoolWindow)[];
+  readonly active: boolean;
+  readonly http: boolean;
+}
+
+// Read the same enabled, deduplicated accounts as Usage, scoped to this thread's host.
+// The selected model affects ordering only. It must not hide other logins or HTTP sources.
+export function threadUsageGroups(
   providerInstanceId: ProviderInstanceId | null,
+  providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
-) {
-  if (providerInstanceId === null) return [];
-  return sources.flatMap((source) =>
-    source.kind === "http"
-      ? (source.quotaAccounts ?? []).flatMap((account) =>
-          account.providerInstanceId === providerInstanceId
-            ? account.windows.map((window) => ({
-                key: JSON.stringify([source.id, account.id, window.id]),
-                accountLabel: account.label,
-                window,
-              }))
-            : [],
-        )
-      : [],
+  resolved: ThreadDetailsLimits | null,
+): UsageGroup[] {
+  const accounts = collectLimitAccounts(
+    new Map([
+      [
+        CARD_ENVIRONMENT,
+        {
+          entry: { target: { label: "" } },
+          serverConfig: { providers, usageLimitSources: sources },
+        },
+      ],
+    ]),
   );
+  const routed = resolved?.kind === "pool" ? resolved.windows : [];
+  const groups: UsageGroup[] = [];
+  for (const account of accounts) {
+    const own = account.namedBy?.instanceId === providerInstanceId;
+    const matches = routed.filter((window) =>
+      window.members.some((member) => member.account.key === account.key),
+    );
+    // Keep single-account hub reset and pace details. Never average distinct accounts here.
+    const windows =
+      matches.length > 0 && matches.every((window) => window.columns.length === 1)
+        ? matches
+        : sortUsageWindows(account.driver, account.limits.windows);
+    if (windows.length === 0) continue;
+    const duplicate = accounts.some(
+      (other) =>
+        other !== account &&
+        other.driver === account.driver &&
+        other.displayName === account.displayName,
+    );
+    const id = account.namedBy?.instanceId;
+    groups.push({
+      key: JSON.stringify(["account", account.key]),
+      driver: account.driver,
+      label: account.displayName,
+      accountLabel: duplicate ? (id ?? account.sourceLabel ?? undefined) : undefined,
+      active: own || matches.length > 0,
+      windows,
+      http: false,
+    });
+  }
+  for (const source of sources) {
+    if (source.kind !== "http") continue;
+    for (const account of source.quotaAccounts ?? []) {
+      const provider = providers.find((p) => p.instanceId === account.providerInstanceId);
+      if (provider?.enabled === false || account.windows.length === 0) continue;
+      groups.push({
+        key: JSON.stringify(["http", source.id, account.id]),
+        driver: provider?.driver,
+        label: provider?.displayName?.trim() || source.label,
+        accountLabel: account.label,
+        windows: account.windows,
+        active: provider?.instanceId === providerInstanceId,
+        http: true,
+      });
+    }
+  }
+  return groups.sort((a, b) => Number(b.active) - Number(a.active));
 }
 
 export function nextPoolReset(window: LimitPoolWindow, now: number) {

@@ -268,8 +268,7 @@ export function MachineTemperatures({
   readonly temperatures: HostResourcesSnapshot["temperatures"];
 }) {
   const gt = useGT();
-  if (temperatures === undefined) return null;
-  const readings = temperatures.map(({ label, celsius }) => `${label} ${celsius} °C`);
+  const readings = (temperatures ?? []).map(({ label, celsius }) => `${label} ${celsius} °C`);
   return (
     <UsageRow
       label={gt`Temperature`}
@@ -279,7 +278,9 @@ export function MachineTemperatures({
       value={readings[0] ?? gt`Unavailable`}
       ariaValue={readings.join(", ") || gt`Unavailable`}
       tooltip={
-        readings.length === 0 ? (
+        temperatures === undefined ? (
+          gt`Update the server to enable it.`
+        ) : readings.length === 0 ? (
           gt`No temperature sensors available`
         ) : (
           <div className="grid gap-0.5 tabular-nums text-foreground">

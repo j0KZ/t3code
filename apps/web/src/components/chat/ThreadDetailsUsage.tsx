@@ -18,9 +18,8 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -51,7 +50,7 @@ import {
   nextPoolReset,
   poolSources,
   resolveThreadDetailsLimits,
-  resolveThreadHttpQuotas,
+  threadUsageGroups,
 } from "./ThreadDetailsUsage.logic";
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
@@ -107,40 +106,22 @@ export function ThreadDetailsUsage({
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
-  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-
-  const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
-  const windows =
-    resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
-  const rows = [
-    ...windows.map((window) => ({
-      key: `${window.kind}:${window.id}`,
-      window,
-      accountLabel: undefined,
-      driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
-    })),
-    ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
-  ];
-  const groups = Object.entries(
-    Arr.groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
-  ).map(([key, group]) => {
-    const limits = group.map(({ key, window }) => ({
-      key,
-      reading: limitReading(window, now, showUsed),
-    }));
-    // Only native Claude windows use seven_day to distinguish the general allowance.
-    const { driver, accountLabel } = group[0];
-    const weeklyLimits = limits.filter(
-      ({ reading }) =>
-        reading.window.kind === "weekly" &&
-        (accountLabel !== undefined ||
-          driver !== "claudeAgent" ||
-          reading.window.id === "seven_day"),
-    );
-    return { key, group, limits, weeklyLimits };
-  });
+  const groups = threadUsageGroups(providerInstanceId, providers, sources, resolved).map(
+    (group) => {
+      const limits = group.windows.map((window) => ({
+        key: JSON.stringify([window.kind, window.id]),
+        reading: limitReading(window, now, showUsed),
+      }));
+      const weeklyLimits = limits.filter(
+        ({ reading }) =>
+          reading.window.kind === "weekly" &&
+          (group.http || group.driver !== "claudeAgent" || reading.window.id === "seven_day"),
+      );
+      return { ...group, limits, weeklyLimits };
+    },
+  );
   const [saved, setCollapsed] = useLocalStorage(
     `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
     {},
@@ -155,7 +136,7 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (!resolved && groups.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -163,7 +144,7 @@ export function ThreadDetailsUsage({
       title={gt`Usage limits`}
       showHeading={false}
       data-thread-details-compact-rows={
-        limits?.needsUsageAccess || rows.length === 0 ? true : undefined
+        limits?.needsUsageAccess || groups.length === 0 ? true : undefined
       }
     >
       <div
@@ -176,7 +157,7 @@ export function ThreadDetailsUsage({
             instanceId={providerInstanceId}
             providers={providers}
           />
-        ) : notice && quotas.length === 0 ? (
+        ) : notice && !groups.some((group) => group.active) ? (
           <UsageRow
             label={gt({ context: "usage limits row label" })`Limits`}
             fill={null}
@@ -187,20 +168,16 @@ export function ThreadDetailsUsage({
             opensUsage
           />
         ) : null}
-        {groups.map(({ key, group, limits, weeklyLimits }) => {
-          const { driver, accountLabel, window: first } = group[0];
-          const pool = "members" in first ? first : null;
+        {groups.map(({ key, driver, label: name, accountLabel, limits, weeklyLimits }) => {
           const label =
-            (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
-            (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
-          const count = pool?.columns.length ?? 1;
+            name ?? (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
           const [weekly] = weeklyLimits;
           const summary = weekly ? [weekly] : limits.length > 3 ? limits.slice(0, 2) : limits;
           const overflow = (weekly ? weeklyLimits : limits).length - summary.length;
           return (
             <Collapsible
               key={key}
-              open={!(collapsed[key] ?? Boolean(weekly))}
+              open={!(collapsed[key] ?? (groups.length > 1 || Boolean(weekly)))}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }
@@ -216,7 +193,7 @@ export function ThreadDetailsUsage({
                 ) : null}
                 <span className="flex min-w-0 items-baseline gap-1.5">
                   <span className="truncate">{label}</span>
-                  {weekly ? (
+                  {weekly && !accountLabel ? (
                     <span className="truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:hidden">
                       {weekly.reading.window.label}
                     </span>
@@ -224,18 +201,6 @@ export function ThreadDetailsUsage({
                   {accountLabel ? (
                     <span className="truncate text-xs font-normal text-muted-foreground">
                       {accountLabel}
-                    </span>
-                  ) : count > 1 ? (
-                    <span className="hidden truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:inline">
-                      {m(
-                        msg`${plural(
-                          { count },
-                          {
-                            one: part`${{ count }} account`,
-                            other: part`${{ count }} accounts`,
-                          },
-                        )}`,
-                      )}
                     </span>
                   ) : null}
                 </span>

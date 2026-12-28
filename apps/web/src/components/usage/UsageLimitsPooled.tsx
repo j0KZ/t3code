@@ -13,13 +13,18 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { T, Var, useGT, useMessages, plural, part } from "gt-react";
+import { T, Var, msg, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+  TicketIcon,
+} from "lucide-react";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   type RefObject,
   use,
@@ -41,6 +46,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -460,7 +466,7 @@ function SegmentTriggers({
             type="button"
             style={{ gridColumn: index, gridRow: 1 }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-6"
           />
         }
       >
@@ -671,7 +677,7 @@ function PoolBar({
             <div
               key={member.account.key}
               style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
+              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-6 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
             >
               <AccountName
                 account={member.account}
@@ -703,16 +709,16 @@ function PoolWindowCard({
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
+    <div className="grid items-center gap-x-4 gap-y-1.5 px-3 py-2 md:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
+          <span className="text-xs font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
         <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
+          <span className="text-sm font-semibold text-foreground tabular-nums">
             {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
           </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <span>
               {showUsed ? (
                 <T context="consumed usage percentage">used</T>
@@ -800,6 +806,104 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
+type QuotaSummary = {
+  label: string;
+  remaining: number;
+  reset: number | undefined;
+};
+
+function QuotaSection({
+  label,
+  icon,
+  count,
+  summaries,
+  color,
+  now,
+  actions,
+  children,
+}: {
+  label: string;
+  icon?: ReactNode;
+  count: number;
+  summaries: readonly QuotaSummary[];
+  color: string;
+  now: number;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const m = useMessages();
+  const gt = useGT();
+  // Averages across unrelated windows would hide exhausted model-specific limits.
+  const tightest = summaries.reduce<QuotaSummary | undefined>(
+    (best, item) => (!best || item.remaining < best.remaining ? item : best),
+    undefined,
+  );
+  const percent = tightest && usageLimitDisplayPercent(tightest.remaining, showUsed);
+  return (
+    <section className="rounded-lg border border-border/60">
+      <Collapsible>
+        <div className="flex items-center gap-1 pe-2">
+          <h2 className="min-w-0 flex-1">
+            <CollapsibleTrigger className="group/limit flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-start hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              {icon}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{label}</span>
+                {count > 1 ? (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {m(
+                      msg`${plural({ count }, { one: part`${{ count }} account`, other: part`${{ count }} accounts` })}`,
+                    )}
+                  </span>
+                ) : null}
+              </span>
+              {tightest && percent !== undefined ? (
+                <span className="flex min-w-0 max-w-[55%] flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-xs tabular-nums md:w-3/5 md:max-w-none md:flex-nowrap">
+                  <span className="min-w-0 truncate text-end text-muted-foreground max-md:basis-full md:w-1/3">
+                    {tightest.label}
+                  </span>
+                  <span
+                    aria-hidden
+                    className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-muted md:block"
+                  >
+                    <span
+                      className="block h-full rounded-full"
+                      style={{ width: `${percent}%`, backgroundColor: color }}
+                    />
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 font-medium md:w-20 md:text-end",
+                      tightest.remaining <= 10 && "text-error-foreground",
+                    )}
+                  >
+                    {showUsed
+                      ? gt`${{ used: percent }}% used`
+                      : gt`${{ remaining: percent }}% left`}
+                  </span>
+                  <span className="shrink-0 text-end text-muted-foreground md:w-20">
+                    {tightest.reset !== undefined && tightest.reset > now
+                      ? `↻ ${formatDuration(tightest.reset - now, m)}`
+                      : null}
+                  </span>
+                </span>
+              ) : null}
+              <ChevronDownIcon
+                aria-hidden
+                className="size-4 shrink-0 -rotate-90 text-muted-foreground group-aria-expanded/limit:rotate-0 rtl:group-aria-[expanded=false]/limit:rotate-90"
+              />
+            </CollapsibleTrigger>
+          </h2>
+          {actions}
+        </div>
+        <CollapsiblePanel animate={false}>
+          <div className="divide-y divide-border/40 border-t border-border/60">{children}</div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </section>
+  );
+}
+
 function PoolSection({
   pool,
   now,
@@ -814,22 +918,31 @@ function PoolSection({
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center gap-1">
-        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <ProviderInstanceIcon
-            driverKind={pool.driver}
-            displayName={label}
-            indicatorBackground="var(--background)"
-            className="size-5"
-            iconClassName="size-4 text-foreground/80"
-          />
-          {label}
-        </h2>
-        {links.map((link) => (
-          <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
-        ))}
-      </div>
+    <QuotaSection
+      label={label}
+      icon={
+        <ProviderInstanceIcon
+          driverKind={pool.driver}
+          displayName={label}
+          indicatorBackground="var(--background)"
+          className="size-5"
+          iconClassName="size-4 text-foreground/80"
+        />
+      }
+      count={pool.accounts.length}
+      now={now}
+      color={color}
+      summaries={windows.map((window) => ({
+        label: window.label,
+        remaining: window.remainingPercent,
+        reset: window.resets.find(
+          (reset) => reset.at > now && (window.columns.length === 1 || reset.restoresPercent > 0),
+        )?.at,
+      }))}
+      actions={links.map((link) => (
+        <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
+      ))}
+    >
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -844,7 +957,7 @@ function PoolSection({
           />
         );
       })}
-    </section>
+    </QuotaSection>
   );
 }
 
@@ -868,7 +981,7 @@ export function UsageLimitsPooled({
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
   return (
-    <div className="flex flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -879,13 +992,12 @@ export function UsageLimitsPooled({
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection
-              pool={pool}
-              now={now}
-              links={externalLinks.filter((link) => link.driver === pool.driver)}
-            />
-          </Fragment>
+          <PoolSection
+            key={pool.driver}
+            pool={pool}
+            now={now}
+            links={externalLinks.filter((link) => link.driver === pool.driver)}
+          />
         ))}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
@@ -903,10 +1015,27 @@ export function UsageLimitsPooled({
         }
       </Popover>
       {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
+        <QuotaSection
+          key={source.key}
+          label={source.label}
+          color="var(--primary)"
+          count={source.quotaAccounts?.length ?? 0}
+          now={now}
+          summaries={
+            source.quotaAccounts?.flatMap((account) =>
+              account.windows.map((window) => ({
+                label:
+                  source.quotaAccounts?.length === 1
+                    ? window.label
+                    : `${account.label} · ${window.label}`,
+                remaining: remainingPercent(window),
+                reset: window.resetsAt ? Date.parse(window.resetsAt) : undefined,
+              })),
+            ) ?? []
+          }
+        >
           {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
+            <div key={account.id} className="space-y-1 px-3 py-2">
               <h3 className="text-sm font-medium">{account.label}</h3>
               {account.windows.map((window) => {
                 const remaining = remainingPercent(window);
@@ -914,7 +1043,7 @@ export function UsageLimitsPooled({
                 return (
                   <div
                     key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
+                    className="flex justify-between gap-3 text-xs text-muted-foreground"
                   >
                     <span>{window.label}</span>
                     <span>
@@ -928,7 +1057,7 @@ export function UsageLimitsPooled({
               })}
             </div>
           ))}
-        </section>
+        </QuotaSection>
       ))}
       {unplacedLinks.map((link) => (
         <section
