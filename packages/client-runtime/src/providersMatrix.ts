@@ -130,6 +130,7 @@ export interface ProviderAccountRow extends MatrixRow {
 }
 
 interface Account {
+  readonly claudeApi: boolean | undefined;
   readonly email: string | undefined;
   readonly workspace: string | undefined;
   /** Null without a custom one; undefined while that couldn't be read. */
@@ -143,6 +144,10 @@ function accountOf(provider: ServerProvider | undefined): Account | null {
   return email === undefined && workspaceId === undefined && endpoint === undefined
     ? null
     : {
+        claudeApi:
+          provider.driver === "claudeAgent" && provider.auth.type
+            ? provider.auth.type === "apiKey"
+            : undefined,
         email: email?.toLowerCase(),
         workspace: workspaceId,
         endpoint: endpoint ?? (endpointUnknown === true ? undefined : null),
@@ -151,7 +156,7 @@ function accountOf(provider: ServerProvider | undefined): Account | null {
 
 /** Whether a part both report differs, such as two workspaces of one email. */
 const accountsDiffer = (left: Account, right: Account): boolean =>
-  (["email", "workspace", "endpoint"] as const).some(
+  (["email", "workspace", "endpoint", "claudeApi"] as const).some(
     (part) => left[part] !== undefined && right[part] !== undefined && left[part] !== right[part],
   );
 
@@ -164,6 +169,7 @@ const accountsAgree = (left: Account, right: Account): boolean =>
 
 /** What two reports of one account say together. */
 const mergeAccounts = (left: Account, right: Account): Account => ({
+  claudeApi: left.claudeApi ?? right.claudeApi,
   email: left.email ?? right.email,
   workspace: left.workspace ?? right.workspace,
   endpoint: left.endpoint === undefined ? right.endpoint : left.endpoint,

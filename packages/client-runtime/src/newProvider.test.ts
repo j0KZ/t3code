@@ -76,6 +76,9 @@ describe("new provider", () => {
     form = toggleNewProviderEnvironment(form, mac.environmentId);
     form = toggleNewProviderEnvironment(form, mini.environmentId);
     const { instance } = view(form, mac, mini).description!;
+    expect(view(form, mac, mini).sent?.instance.config).toEqual({
+      homePath: "~/.claude-t3-claudeAgent_work_2",
+    });
     form = updateNewProviderText(form, instance, "config.homePath", "~/.claude-work");
     expect(view(form, mac, mini).sent).toEqual({
       instanceId: "claudeAgent_work_2",

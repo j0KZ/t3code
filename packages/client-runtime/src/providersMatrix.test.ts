@@ -83,6 +83,15 @@ const claudeRows = (environments: ReadonlyArray<ProvidersEnvironment>) =>
     );
 
 describe("provider accounts across environments", () => {
+  it("separates Claude Console and subscription logins with the same email and workspace", () => {
+    expect(
+      claudeRows([
+        environment("mac", [{ auth: { ...maya, type: "apiKey" } }]),
+        environment("mini", [{ auth: { ...maya, type: "max20" } }]),
+      ]),
+    ).toHaveLength(2);
+  });
+
   it("shares a row only when nothing says the accounts differ", () => {
     expect(
       claudeRows([

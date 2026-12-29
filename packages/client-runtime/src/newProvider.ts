@@ -1080,7 +1080,19 @@ export function newProviderView(
       ? null
       : {
           instanceId: ProviderInstanceId.make(instanceId),
-          instance: edited,
+          // Claude login replaces the credentials in its config folder. A new account
+          // must not silently sign the default one out on any of the chosen hosts.
+          instance:
+            edited.driver === "claudeAgent" &&
+            instanceId !== defaultInstanceIdForDriver(edited.driver) &&
+            !configOf(edited).homePath &&
+            !description?.locks?.configKeys.has("homePath") &&
+            !edited.environment?.some(({ name }) => name.toUpperCase() === "CLAUDE_CONFIG_DIR")
+              ? {
+                  ...edited,
+                  config: { ...configOf(edited), homePath: `~/.claude-t3-${instanceId}` },
+                }
+              : edited,
         });
   return {
     option,

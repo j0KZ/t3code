@@ -260,6 +260,25 @@ describe("pools", () => {
   };
   const laptop = { entry: { target: { label: "Laptop" } } };
 
+  it("keeps Claude API usage apart from the plan even for the same email and workspace", () => {
+    const login = (type: string, usedPercent: number) =>
+      provider({
+        driver: claude,
+        instanceId: ProviderInstanceId.make(type),
+        auth: { status: "authenticated", email: "same@example.com", workspaceId: "org", type },
+        usageLimits: { checkedAt, windows: [{ ...window, usedPercent }] },
+      });
+    const plan = login("max20", 84);
+    const api = login("apiKey", 3);
+    const accounts = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("mac"), { ...laptop, serverConfig: { providers: [plan, api] } }],
+        [EnvironmentId.make("linux"), { ...laptop, serverConfig: { providers: [api, plan] } }],
+      ]),
+    );
+    expect(accounts.map((account) => account.limits.windows[0]?.usedPercent)).toEqual([84, 3]);
+  });
+
   it("merges one account reported natively on two environments and by a hub into one entry", () => {
     const native = provider({
       driver: claude,

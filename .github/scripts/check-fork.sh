@@ -16,6 +16,8 @@ tests=(
   apps/mobile/src/state/use-composer-drafts.test.ts
   packages/client-runtime/src/state/threadWorkflows.test.ts
   packages/client-runtime/src/usageSources.test.ts
+  packages/client-runtime/src/newProvider.test.ts
+  packages/client-runtime/src/providersMatrix.test.ts
   packages/shared/src/assistantCitations.test.ts
   packages/shared/src/usageLimits.test.ts
 )

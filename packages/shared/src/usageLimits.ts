@@ -293,19 +293,23 @@ export function collectExternalUsageLinks(
   return [...links.values()];
 }
 
-function accountKey(
-  driver: ServerProvider["driver"],
-  email: string | undefined,
-  limits?: ServerProviderUsageLimits,
-): string | null {
+function accountKey({
+  driver,
+  email,
+  usageLimits: limits,
+  claudeApi,
+}: AccountReport): string | null {
   const normalizedEmail = email?.trim().toLowerCase();
-  if (normalizedEmail) return `${driver}:${normalizedEmail}`;
+  // A Console key and a plan for the same email have separate billing and resets.
+  const scope = claudeApi ? "claudeAgent:apiKey" : driver;
+  if (normalizedEmail) return `${scope}:${normalizedEmail}`;
   return limits?.credentialFingerprint
-    ? `${driver}:credential:${limits.credentialFingerprint}`
+    ? `${scope}:credential:${limits.credentialFingerprint}`
     : null;
 }
 
 interface AccountReport {
+  readonly claudeApi?: boolean;
   readonly driver: ServerProvider["driver"];
   readonly email?: string | undefined;
   readonly workspaceId?: string | undefined;
@@ -313,6 +317,7 @@ interface AccountReport {
 }
 
 const nativeReport = (provider: ServerProvider): AccountReport => ({
+  claudeApi: provider.driver === "claudeAgent" && provider.auth.type === "apiKey",
   driver: provider.driver,
   email: provider.auth.email,
   workspaceId: provider.auth.workspaceId,
@@ -323,13 +328,13 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
 function accountKeyResolver(reports: Iterable<AccountReport>) {
   const workspaces = new Map<string, Set<string>>();
   for (const report of reports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   return (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
