@@ -32,7 +32,8 @@ function Read-HwInfo {
   $map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\HWiNFO_SENS_SM2', [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
   try {
     $view = $map.CreateViewAccessor(0,0,[IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
-    if ($view.ReadUInt32(0) -ne 0x48576953 -or $view.ReadUInt32(4) -ne 2) { return }
+    # The first four bytes spell HWiS, read here as a little-endian UInt32.
+    if ($view.ReadUInt32(0) -ne 0x53695748 -or $view.ReadUInt32(4) -ne 2) { return }
     $poll = $view.ReadInt64(12)
     $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $poll
     if ($age -gt 30 -or $age -lt -2) { return }
