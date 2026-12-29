@@ -91,6 +91,7 @@ it.each([
     default: await popoverBadge(/12% left/, "12%"),
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
+  await disclosure.click();
 });
 
 it("keeps Fable out of Claude's summary until shown, across environment changes", async () => {
@@ -127,12 +128,19 @@ it("keeps Fable out of Claude's summary until shown, across environment changes"
   await screen.getByRole("button", { name: /Claude.*Weekly.*68% left/ }).click();
   await screen.getByRole("button", { name: "Show Fable" }).click();
   await screen.rerender(limits("remote"));
-  await screen.getByRole("button", { name: /Claude.*Fable.*0% left/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /Claude.*Fable.*0% left/ }))
+    .toHaveAttribute("aria-expanded", "true");
   await screen.getByRole("button", { name: "Hide Fable" }).click();
   await expect
     .element(screen.getByRole("button", { name: /Claude.*Weekly.*68% left/ }))
     .toBeVisible();
   await expect.element(screen.getByText("Fable", { exact: true })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: /Claude.*Weekly/ }).click();
+  await screen.rerender(limits("primary"));
+  await expect
+    .element(screen.getByRole("button", { name: /Claude.*Weekly/ }))
+    .toHaveAttribute("aria-expanded", "false");
 });
 
 it("pairs Antigravity periods by family and keeps unrecognized quotas visible", async () => {

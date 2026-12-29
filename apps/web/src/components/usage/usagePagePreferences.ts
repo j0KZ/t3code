@@ -42,3 +42,7 @@ export function useShowFable() {
 export function isFableQuota(driver: string | undefined, id: string) {
   return driver === "claudeAgent" && id === "seven_day_fable";
 }
+
+export function useQuotaSectionOpen(section: string) {
+  return useLocalStorage(`t3code:usage:expanded:${section}`, false, Schema.Boolean);
+}

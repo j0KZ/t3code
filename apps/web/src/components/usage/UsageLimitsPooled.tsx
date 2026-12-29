@@ -13,6 +13,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import * as Hash from "effect/Hash";
 import { T, Var, msg, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -52,7 +53,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { useShowFable, isFableQuota } from "./usagePagePreferences";
+import { useQuotaSectionOpen, useShowFable, isFableQuota } from "./usagePagePreferences";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -463,13 +464,13 @@ function SegmentTriggers({
           <button
             type="button"
             aria-label={`${window.label}, ${segmentLabel}`}
-            className="flex min-h-7 w-full items-center gap-1 rounded px-0.5 text-xs @sm/limits:gap-2 @sm/limits:px-1.5 tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-7 w-full items-center gap-x-1 @max-sm/limits:flex-col @max-sm/limits:items-start rounded px-0.5 text-xs @sm/limits:gap-2 @sm/limits:px-1.5 tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
         <span
           className={cn(
-            "w-9 shrink-0 text-end font-medium",
+            "shrink-0 text-end font-medium @sm/limits:w-9",
             remaining <= 10 && "text-error-foreground",
           )}
         >
@@ -484,7 +485,7 @@ function SegmentTriggers({
             style={{ width: `${displayed}%`, backgroundColor: color }}
           />
         </span>
-        <span className="ms-auto text-end text-2xs text-muted-foreground @sm/limits:w-20">
+        <span className="text-2xs text-muted-foreground @sm/limits:ms-auto @sm/limits:w-20 @sm/limits:text-end">
           {refillIn}
         </span>
       </PopoverTrigger>
@@ -755,7 +756,7 @@ function PoolWindowCard({
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-3 gap-y-1 px-3 py-1.5 md:grid-cols-[12rem_minmax(0,1fr)]">
+    <div className="grid items-center gap-y-1 px-3 py-1.5">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         {label !== null ? (
           <span className="text-xs font-medium text-foreground">{label ?? pool.label}</span>
@@ -859,6 +860,7 @@ type QuotaSummary = {
 };
 
 function QuotaSection({
+  section,
   label,
   icon,
   count,
@@ -868,6 +870,7 @@ function QuotaSection({
   actions,
   children,
 }: {
+  section: string;
   label: string;
   icon?: ReactNode;
   count: number;
@@ -880,6 +883,7 @@ function QuotaSection({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const m = useMessages();
   const gt = useGT();
+  const [open, setOpen] = useQuotaSectionOpen(section);
   // Averages across unrelated windows would hide exhausted model-specific limits.
   const tightest = summaries.reduce<QuotaSummary | undefined>(
     (best, item) => (!best || item.remaining < best.remaining ? item : best),
@@ -887,14 +891,14 @@ function QuotaSection({
   );
   const percent = tightest && usageLimitDisplayPercent(tightest.remaining, showUsed);
   return (
-    <section className="@container/limits border-b border-border/50">
-      <Collapsible>
+    <section className="@container/limits border-b border-border/50 [zoom:1.25] @md/quotas:[zoom:1.5] @2xl/quotas:[zoom:1.75] @4xl/quotas:[zoom:2]">
+      <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex items-center gap-1 pe-2">
           <h2 className="min-w-0 flex-1">
-            <CollapsibleTrigger className="group/limit flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-1 text-start hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <CollapsibleTrigger className="group/limit flex min-h-10 w-full items-center gap-1 rounded-md px-1 py-1 text-start @xs/limits:gap-2 @xs/limits:px-2 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               {icon}
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-                <span className="block truncate text-sm font-medium">{label}</span>
+                <span className="block min-w-0 text-sm font-medium wrap-anywhere">{label}</span>
                 {count > 1 ? (
                   <span className="block truncate text-xs text-muted-foreground">
                     {m(
@@ -904,13 +908,13 @@ function QuotaSection({
                 ) : null}
               </span>
               {tightest && percent !== undefined ? (
-                <span className="flex min-w-0 max-w-[55%] flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-xs tabular-nums md:w-3/5 md:max-w-none md:flex-nowrap">
-                  <span className="min-w-0 truncate text-end text-muted-foreground max-md:basis-full md:w-1/3">
+                <span className="flex min-w-0 max-w-[53%] @max-xs/limits:max-w-[46%] flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-xs tabular-nums @xl/limits:w-2/3 @xl/limits:max-w-none @xl/limits:flex-nowrap">
+                  <span className="min-w-0 text-end wrap-anywhere text-muted-foreground @max-xl/limits:basis-full @xl/limits:max-w-[42%]">
                     {tightest.label}
                   </span>
                   <span
                     aria-hidden
-                    className="hidden h-1 flex-1 overflow-hidden rounded-full bg-muted md:block"
+                    className="hidden h-1 flex-1 overflow-hidden rounded-full bg-muted @xl/limits:block"
                   >
                     <span
                       className="block h-full rounded-full"
@@ -919,7 +923,7 @@ function QuotaSection({
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 font-medium md:w-24 md:text-end",
+                      "shrink-0 font-medium @xl/limits:w-24 @xl/limits:text-end",
                       tightest.remaining <= 10 && "text-error-foreground",
                     )}
                   >
@@ -927,7 +931,7 @@ function QuotaSection({
                       ? gt`${{ used: percent }}% used`
                       : gt`${{ remaining: percent }}% left`}
                   </span>
-                  <span className="shrink-0 text-end text-muted-foreground md:w-20">
+                  <span className="text-end text-muted-foreground @xl/limits:w-20">
                     {tightest.reset !== undefined && tightest.reset > now
                       ? `↻ ${formatDuration(tightest.reset - now, m)}`
                       : null}
@@ -983,7 +987,7 @@ function AntigravityLimits({
     <table className="w-full table-fixed text-start text-xs">
       <thead className="text-muted-foreground">
         <tr>
-          <th className="w-1/4 px-2 pt-1 text-start font-normal">
+          <th className="w-[30%] px-2 pt-1 text-start font-normal @sm/limits:w-1/4">
             {showUsed
               ? gt({ context: "consumed usage" })`Used`
               : gt({ context: "remaining usage" })`Left`}
@@ -1050,6 +1054,7 @@ function PoolSection({
   const m = useMessages();
   return (
     <QuotaSection
+      section={`provider:${pool.driver}`}
       label={label}
       icon={
         <ProviderInstanceIcon
@@ -1125,7 +1130,7 @@ export function UsageLimitsPooled({
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col">
+    <div className="@container/quotas mx-auto flex w-full flex-col">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -1161,6 +1166,8 @@ export function UsageLimitsPooled({
       {quotaSources.map((source) => (
         <QuotaSection
           key={source.key}
+          // The identity can be a full endpoint. Keep URLs out of preference keys.
+          section={`http:${Hash.string(source.key)}`}
           label={source.label}
           color="var(--primary)"
           count={source.quotaAccounts?.length ?? 0}
