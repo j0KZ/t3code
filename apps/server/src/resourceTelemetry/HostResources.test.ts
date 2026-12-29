@@ -20,6 +20,7 @@ import {
   make as makeTemperatures,
   macTemperatures,
   nvidiaTemperatures,
+  windowsCpuTemperatures,
 } from "./HostTemperatures.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "./windowsFixedDrives.ts";
@@ -245,6 +246,19 @@ describe("HostResources.layer", () => {
       ),
     ),
   );
+
+  it("keeps only fresh Windows CPU readings and ignores frozen or malformed sensors", () => {
+    const now = 1_800_000_000_000;
+    expect(
+      windowsCpuTemperatures(
+        "1799999998 53.44\r\n1800000000 64.48\r\n1799999969 99\n1800000000 255",
+        now,
+      ),
+    ).toEqual([{ label: "CPU", celsius: 64.5 }]);
+    expect(
+      windowsCpuTemperatures("1800000000 0\n1800000003 45\nNaN\nCPU 88\n1799999900 60", now),
+    ).toEqual([]);
+  });
 
   it("keeps available GPU readings when another driver sensor is missing", () => {
     expect(nvidiaTemperatures("0, 35.80\n1, N/A\n2, 64\n3, 0\n")).toEqual([
