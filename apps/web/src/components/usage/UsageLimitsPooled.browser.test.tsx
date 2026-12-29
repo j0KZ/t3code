@@ -3,7 +3,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -76,22 +76,26 @@ it.each([
     </RegistryContext.Provider>,
   );
 
-  const disclosure = screen.getByRole("button", { name: /Claude.*Weekly/ });
-  await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
-  await disclosure.click();
-  await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+  const first = screen.getByRole("button", { name: /Claude.*Weekly.*12% left/ });
+  const second = screen.getByRole("button", { name: /Claude.*Weekly.*100% left/ });
+  await first.click();
+  await expect.element(first).toHaveAttribute("aria-expanded", "true");
+  await expect.element(second).toHaveAttribute("aria-expanded", "false");
+  await second.click();
   const popoverBadge = async (segment: RegExp, left: string) => {
     await screen.getByRole("button", { name: segment }).first().hover();
-    // The outgoing segment's panel stays mounted while the shared popover moves.
     const panel = () => page.getByRole("dialog").query()?.querySelector("[data-current]");
     await expect.poll(() => panel()?.textContent).toContain(left);
-    return panel()?.querySelector("[aria-hidden]:not(svg)")?.textContent;
+    const badge = panel()?.querySelector("[aria-hidden]:not(svg)")?.textContent;
+    await userEvent.keyboard("{Escape}");
+    return badge;
   };
   expect({
-    default: await popoverBadge(/12% left/, "12%"),
-    second: await popoverBadge(/100% left/, "100%"),
+    default: await popoverBadge(/: 12% left/, "12%"),
+    second: await popoverBadge(/: 100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
-  await disclosure.click();
+  await first.click();
+  await second.click();
 });
 
 it("keeps Fable out of Claude's summary until shown, across environment changes", async () => {
@@ -175,13 +179,20 @@ it("pairs Antigravity periods by family and keeps unrecognized quotas visible", 
       />
     </RegistryContext.Provider>,
   );
-  await screen.getByRole("button", { name: /Antigravity.*0% left/ }).click();
-  const gemini = screen.getByRole("row", { name: /Gemini/ });
-  const thirdParty = screen.getByRole("row", { name: /Claude \+ GPT/ });
-  await expect.element(gemini.getByText("77%", { exact: true })).toBeVisible();
-  await expect.element(thirdParty.getByRole("button", { name: /session/ })).toHaveTextContent("0%");
-  await expect.element(thirdParty.getByRole("button", { name: /weekly/ })).toHaveTextContent("50%");
-  await expect.element(screen.getByText("Extra quota")).toBeVisible();
-  await thirdParty.getByRole("button", { name: /weekly/ }).hover();
+  const gemini = screen.getByRole("button", { name: /Antigravity.*Gemini.*Session.*77% left/ });
+  const thirdParty = screen.getByRole("button", {
+    name: /Antigravity.*Claude \+ GPT.*Session.*0% left/,
+  });
+  await thirdParty.click();
+  await expect.element(gemini).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .element(screen.getByRole("button", { name: /Claude and GPT session/ }))
+    .toHaveTextContent("0%");
+  const weekly = screen.getByRole("button", { name: /Claude and GPT weekly/ });
+  await expect.element(weekly).toHaveTextContent("50%");
+  await expect
+    .element(screen.getByRole("button", { name: /Antigravity.*Extra quota.*19% left/ }))
+    .toBeVisible();
+  await weekly.hover();
   await expect.poll(() => page.getByRole("dialog").query()?.textContent).toContain("50%");
 });

@@ -464,7 +464,7 @@ function SegmentTriggers({
           <button
             type="button"
             aria-label={`${window.label}, ${segmentLabel}`}
-            className="flex min-h-7 w-full items-center gap-x-1 @max-sm/limits:flex-col @max-sm/limits:items-start rounded px-0.5 text-xs @sm/limits:gap-2 @sm/limits:px-1.5 tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-7 w-full items-center gap-x-1 rounded px-0.5 text-xs @sm/limits:gap-2 @sm/limits:px-1.5 tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
@@ -476,16 +476,19 @@ function SegmentTriggers({
         >
           {displayed}%
         </span>
-        <span
-          aria-hidden
-          className="hidden h-1 flex-1 overflow-hidden rounded-full bg-muted @sm/limits:block"
-        >
+        <span aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
           <span
             className="block h-full rounded-full"
             style={{ width: `${displayed}%`, backgroundColor: color }}
           />
         </span>
-        <span className="text-2xs text-muted-foreground @sm/limits:ms-auto @sm/limits:w-20 @sm/limits:text-end">
+        {credits ? (
+          <span className="inline-flex items-center gap-1">
+            <TicketIcon className="size-3" aria-hidden />
+            {credits}
+          </span>
+        ) : null}
+        <span className="ms-auto text-2xs text-muted-foreground @sm/limits:w-20 @sm/limits:text-end">
           {refillIn}
         </span>
       </PopoverTrigger>
@@ -756,7 +759,7 @@ function PoolWindowCard({
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-y-1 px-3 py-1.5">
+    <div className="grid items-center gap-x-3 gap-y-1 px-3 py-1.5 @lg/limits:grid-cols-[12rem_minmax(0,1fr)]">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         {label !== null ? (
           <span className="text-xs font-medium text-foreground">{label ?? pool.label}</span>
@@ -861,6 +864,7 @@ type QuotaSummary = {
 
 function QuotaSection({
   section,
+  subtitle,
   label,
   icon,
   count,
@@ -871,6 +875,7 @@ function QuotaSection({
   children,
 }: {
   section: string;
+  subtitle?: string | undefined;
   label: string;
   icon?: ReactNode;
   count: number;
@@ -899,6 +904,9 @@ function QuotaSection({
               {icon}
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                 <span className="block min-w-0 text-sm font-medium wrap-anywhere">{label}</span>
+                {subtitle ? (
+                  <span className="basis-full text-xs text-muted-foreground">{subtitle}</span>
+                ) : null}
                 {count > 1 ? (
                   <span className="block truncate text-xs text-muted-foreground">
                     {m(
@@ -960,93 +968,91 @@ function antigravityFamily(window: LimitPoolWindow) {
     (window.kind === "session" && window.id === "gemini-5h") ||
     (window.kind === "weekly" && window.id === "gemini-weekly")
   )
-    return "gemini";
+    return "gemini" as const;
   if (
     (window.kind === "session" && window.id === "3p-5h") ||
     (window.kind === "weekly" && window.id === "3p-weekly")
   )
-    return "3p";
+    return "3p" as const;
   return null;
 }
 
-function AntigravityLimits({
-  windows,
-  color,
-  now,
-}: {
-  readonly windows: readonly LimitPoolWindow[];
-  readonly color: string;
-  readonly now: number;
-}) {
-  const gt = useGT();
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const families = Map.groupBy(windows, antigravityFamily);
-  families.delete(null);
-  if (families.size === 0) return null;
-  return (
-    <table className="w-full table-fixed text-start text-xs">
-      <thead className="text-muted-foreground">
-        <tr>
-          <th className="w-[30%] px-2 pt-1 text-start font-normal @sm/limits:w-1/4">
-            {showUsed
-              ? gt({ context: "consumed usage" })`Used`
-              : gt({ context: "remaining usage" })`Left`}
-          </th>
-          <th className="px-2 pt-1 text-start font-normal">{gt`Session`}</th>
-          <th className="px-2 pt-1 text-start font-normal">{gt`Weekly`}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {Array.from(families, ([family, limits]) => (
-          <tr key={family}>
-            <th scope="row" className="px-2 text-start font-medium">
-              {family === "gemini" ? gt`Gemini` : gt`Claude + GPT`}
-            </th>
-            {(["session", "weekly"] as const).map((kind) => {
-              const window = limits.find((item) => item.kind === kind);
-              return (
-                <td key={kind} className="p-1">
-                  {window ? (
-                    <PoolBar pool={window} color={color} now={now} compact />
-                  ) : (
-                    <span className="px-2 text-muted-foreground">–</span>
-                  )}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
+type QuotaRow = {
+  readonly section: string;
+  readonly label: string;
+  readonly pool: LimitPool;
+  readonly family?: "gemini" | "3p" | null;
+};
+
+function quotaRows(presentations: LimitPresentations, now: number): QuotaRow[] {
+  const rows: QuotaRow[] = [];
+  // Deduplicate a login reported by multiple hosts before separating Claude subscriptions.
+  const accounts = collectLimitAccounts(presentations);
+  for (const [driver, members] of Map.groupBy(accounts, (account) => account.driver)) {
+    const label = providerClients.get(driver)?.label ?? String(driver);
+    const section = `provider:${driver}`;
+    if (driver === "claudeAgent") {
+      for (const account of members) {
+        const name = account.displayName ?? label;
+        const duplicate = members.some(
+          (other) => other !== account && (other.displayName ?? label) === name,
+        );
+        const badge = duplicate
+          ? (pickerInitials(account, presentations) ??
+            (account.email ? accountInitials(account.email) : account.sourceLabel))
+          : null;
+        const email = account.email?.toLowerCase();
+        const identity =
+          email &&
+          !members.some((other) => other !== account && other.email?.toLowerCase() === email)
+            ? email
+            : account.key;
+        const [pool] = collectLimitPools([account], now);
+        if (pool)
+          rows.push({
+            section: `${section}:${Hash.string(identity)}`,
+            label: badge ? [name, badge].join(" · ") : name,
+            pool,
+          });
+      }
+      continue;
+    }
+    const [pool] = collectLimitPools(members, now);
+    if (!pool) continue;
+    if (driver === "antigravity") {
+      for (const [family, windows] of Map.groupBy(pool.windows, antigravityFamily)) {
+        rows.push({
+          section: `${section}:${family ?? "other"}`,
+          label,
+          family,
+          pool: { ...pool, windows },
+        });
+      }
+      continue;
+    }
+    rows.push({ section, label, pool });
+  }
+  return rows;
 }
 
 function PoolSection({
-  pool,
+  row: { pool, section, label, family },
   now,
   links,
 }: {
-  readonly pool: LimitPool;
+  readonly row: QuotaRow;
   readonly now: number;
   readonly links: readonly ExternalUsageLink[];
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const gt = useGT();
   const [showFable, setShowFable] = useShowFable();
   const all = displayLimitWindows(pool);
   const hasFable = all.some((window) => isFableQuota(pool.driver, window.id));
   const windows =
     showFable || !hasFable ? all : all.filter((window) => !isFableQuota(pool.driver, window.id));
-  const antigravity = pool.driver === "antigravity";
   function windowLabel(window: LimitPoolWindow) {
-    const family = antigravity && antigravityFamily(window);
-    if (family) {
-      return [
-        family === "gemini" ? gt`Gemini` : gt`Claude + GPT`,
-        window.kind === "session" ? gt`Session` : gt`Weekly`,
-      ].join(" · ");
-    }
+    if (family) return window.kind === "session" ? gt`Session` : gt`Weekly`;
     if (window.label === "Weekly") return gt`Weekly`;
     if (window.label === "Session") return gt`Session`;
     return window.label;
@@ -1054,8 +1060,9 @@ function PoolSection({
   const m = useMessages();
   return (
     <QuotaSection
-      section={`provider:${pool.driver}`}
+      section={section}
       label={label}
+      subtitle={family ? (family === "gemini" ? gt`Gemini` : gt`Claude + GPT`) : undefined}
       icon={
         <ProviderInstanceIcon
           driverKind={pool.driver}
@@ -1079,9 +1086,21 @@ function PoolSection({
         <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
       ))}
     >
-      {antigravity ? <AntigravityLimits windows={windows} color={color} now={now} /> : null}
       {windows.map((window) => {
-        if (antigravity && antigravityFamily(window)) return null;
+        if (family || pool.driver === "claudeAgent") {
+          return (
+            <div
+              key={window.id}
+              className="grid grid-cols-[minmax(0,1fr)_3fr] items-center gap-x-2 px-3 py-1 text-xs"
+            >
+              <span className="flex flex-wrap items-center gap-1 text-muted-foreground wrap-anywhere">
+                {windowLabel(window)}
+                {window.pace ? <PaceIcon pace={window.pace} /> : null}
+              </span>
+              <PoolBar pool={window} color={color} now={now} compact />
+            </div>
+          );
+        }
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
@@ -1122,7 +1141,8 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const rows = quotaRows(presentations, now);
+  const pools = rows.map((row) => row.pool);
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -1140,12 +1160,16 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
+        {rows.map((row, index) => (
           <PoolSection
-            key={pool.driver}
-            pool={pool}
+            key={row.section}
+            row={row}
             now={now}
-            links={externalLinks.filter((link) => link.driver === pool.driver)}
+            links={
+              pools[index - 1]?.driver === row.pool.driver
+                ? []
+                : externalLinks.filter((link) => link.driver === row.pool.driver)
+            }
           />
         ))}
       </SegmentPopoverContext>
