@@ -92,3 +92,88 @@ it.each([
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
 });
+
+it("keeps Fable out of Claude's summary until shown, across environment changes", async () => {
+  const provider = claude("claudeAgent", 32, "2026-01-05T00:00:00.000Z");
+  const providers = [
+    {
+      ...provider,
+      usageLimits: {
+        ...provider.usageLimits!,
+        windows: [
+          ...provider.usageLimits!.windows,
+          { id: "seven_day_fable", kind: "weekly" as const, label: "Fable", usedPercent: 100 },
+        ],
+      },
+    },
+  ];
+  const limits = (id: string) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageLimitsPooled
+        key={id}
+        now={now}
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make(id),
+              { entry: { target: { label: id } }, serverConfig: { providers } },
+            ],
+          ])
+        }
+      />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(limits("primary"));
+  await screen.getByRole("button", { name: /Claude.*Weekly.*68% left/ }).click();
+  await screen.getByRole("button", { name: "Show Fable" }).click();
+  await screen.rerender(limits("remote"));
+  await screen.getByRole("button", { name: /Claude.*Fable.*0% left/ }).click();
+  await screen.getByRole("button", { name: "Hide Fable" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /Claude.*Weekly.*68% left/ }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Fable", { exact: true })).not.toBeInTheDocument();
+});
+
+it("pairs Antigravity periods by family and keeps unrecognized quotas visible", async () => {
+  const providers: ServerProvider[] = [
+    {
+      ...claude("antigravity", 0, "2026-01-05T00:00:00.000Z"),
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity",
+      usageLimits: {
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        windows: [
+          { id: "3p-weekly", kind: "weekly", label: "Claude and GPT weekly", usedPercent: 50 },
+          { id: "gemini-5h", kind: "session", label: "Session", usedPercent: 23 },
+          { id: "3p-5h", kind: "session", label: "Claude and GPT session", usedPercent: 100 },
+          { id: "new", kind: "other", label: "Extra quota", usedPercent: 81 },
+        ],
+      },
+    },
+  ];
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageLimitsPooled
+        now={now}
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+            ],
+          ])
+        }
+      />
+    </RegistryContext.Provider>,
+  );
+  await screen.getByRole("button", { name: /Antigravity.*0% left/ }).click();
+  const gemini = screen.getByRole("row", { name: /Gemini/ });
+  const thirdParty = screen.getByRole("row", { name: /Claude \+ GPT/ });
+  await expect.element(gemini.getByText("77%", { exact: true })).toBeVisible();
+  await expect.element(thirdParty.getByRole("button", { name: /session/ })).toHaveTextContent("0%");
+  await expect.element(thirdParty.getByRole("button", { name: /weekly/ })).toHaveTextContent("50%");
+  await expect.element(screen.getByText("Extra quota")).toBeVisible();
+  await thirdParty.getByRole("button", { name: /weekly/ }).hover();
+  await expect.poll(() => page.getByRole("dialog").query()?.textContent).toContain("50%");
+});

@@ -1,7 +1,11 @@
 import { UsageProviderKind } from "@t3tools/contracts/usage";
 import * as Schema from "effect/Schema";
 
-import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
+import {
+  getLocalStorageItem,
+  setLocalStorageItem,
+  useLocalStorage,
+} from "../../hooks/useLocalStorage";
 
 const STORAGE_KEY = "t3code:usage-page-preferences:v1";
 const UsagePagePreferencesSchema = Schema.Struct({
@@ -28,4 +32,13 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
   } catch (error) {
     console.error("Could not save Usage page preferences.", error);
   }
+}
+
+// This is a display preference shared by Limits and thread details, never a provider setting.
+export function useShowFable() {
+  return useLocalStorage("t3code:usage:show-fable", false, Schema.Boolean);
+}
+
+export function isFableQuota(driver: string | undefined, id: string) {
+  return driver === "claudeAgent" && id === "seven_day_fable";
 }

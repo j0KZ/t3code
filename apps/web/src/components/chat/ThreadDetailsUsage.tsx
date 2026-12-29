@@ -40,7 +40,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
-import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import {
+  useShowFable,
+  isFableQuota,
+  readUsagePagePreferences,
+  saveUsagePagePreferences,
+} from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -108,20 +113,23 @@ export function ThreadDetailsUsage({
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
-  const groups = threadUsageGroups(providerInstanceId, providers, sources, resolved).map(
-    (group) => {
-      const limits = group.windows.map((window) => ({
-        key: JSON.stringify([window.kind, window.id]),
-        reading: limitReading(window, now, showUsed),
-      }));
+  const [showFable] = useShowFable();
+  const groups = threadUsageGroups(providerInstanceId, providers, sources, resolved)
+    .map((group) => {
+      const limits = group.windows
+        .filter((window) => showFable || group.http || !isFableQuota(group.driver, window.id))
+        .map((window) => ({
+          key: JSON.stringify([window.kind, window.id]),
+          reading: limitReading(window, now, showUsed),
+        }));
       const weeklyLimits = limits.filter(
         ({ reading }) =>
           reading.window.kind === "weekly" &&
           (group.http || group.driver !== "claudeAgent" || reading.window.id === "seven_day"),
       );
       return { ...group, limits, weeklyLimits };
-    },
-  );
+    })
+    .filter((group) => group.limits.length > 0);
   const [saved, setCollapsed] = useLocalStorage(
     `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
     {},

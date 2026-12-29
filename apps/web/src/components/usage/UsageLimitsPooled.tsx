@@ -20,6 +20,8 @@ import {
   AlertTriangleIcon,
   ChevronDownIcon,
   ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
   InfoIcon,
   TicketIcon,
 } from "lucide-react";
@@ -50,6 +52,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { useShowFable, isFableQuota } from "./usagePagePreferences";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -359,6 +362,7 @@ function PoolSegment({
   readonly now: number;
   readonly index: number;
   readonly showAccountName: boolean;
+  readonly compact?: boolean;
 }) {
   return account.redeem ? (
     <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
@@ -406,12 +410,14 @@ function SegmentTriggers({
   now,
   index,
   showAccountName,
+  compact,
 }: SegmentPayload & {
   readonly refillPercent: number;
   readonly color: string;
   readonly now: number;
   readonly index: number;
   readonly showAccountName: boolean;
+  readonly compact?: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const popover = use(SegmentPopoverContext) ?? undefined;
@@ -447,6 +453,43 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
+  if (compact) {
+    return (
+      <PopoverTrigger
+        handle={popover}
+        payload={payload}
+        openOnHover
+        render={
+          <button
+            type="button"
+            aria-label={`${window.label}, ${segmentLabel}`}
+            className="flex min-h-7 w-full items-center gap-2 rounded px-1.5 text-xs tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+      >
+        <span
+          className={cn(
+            "w-9 shrink-0 text-end font-medium",
+            remaining <= 10 && "text-error-foreground",
+          )}
+        >
+          {displayed}%
+        </span>
+        <span
+          aria-hidden
+          className="hidden h-1 flex-1 overflow-hidden rounded-full bg-muted @sm/limits:block"
+        >
+          <span
+            className="block h-full rounded-full"
+            style={{ width: `${displayed}%`, backgroundColor: color }}
+          />
+        </span>
+        <span className="ms-auto truncate text-end text-2xs text-muted-foreground @sm/limits:w-16">
+          {refillIn}
+        </span>
+      </PopoverTrigger>
+    );
+  }
   const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
   const hatchWidth = Math.min(100 - remaining, refillPercent);
   // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
@@ -466,7 +509,7 @@ function SegmentTriggers({
             type="button"
             style={{ gridColumn: index, gridRow: 1 }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-6"
+            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @lg/pool:h-6"
           />
         }
       >
@@ -506,16 +549,16 @@ function SegmentTriggers({
               {/* Keep the middle clear when the bar carries an account name or a segment number. */}
               <span
                 className={cn(
-                  "flex h-1 justify-center rounded-b-xs bg-background pb-px @2xl/pool:h-1.5 @2xl/pool:py-px",
-                  fullHeightMarker && "@2xl/pool:h-full @2xl/pool:rounded-none @2xl/pool:py-0.5",
+                  "flex h-1 justify-center rounded-b-xs bg-background pb-px @lg/pool:h-1.5 @lg/pool:py-px",
+                  fullHeightMarker && "@lg/pool:h-full @lg/pool:rounded-none @lg/pool:py-0.5",
                 )}
               >
                 <span className="w-0.5 rounded-full bg-foreground" />
               </span>
               <span
                 className={cn(
-                  "flex h-1 justify-center rounded-t-xs bg-background pt-px @2xl/pool:h-1.5 @2xl/pool:py-px",
-                  fullHeightMarker && "@2xl/pool:hidden",
+                  "flex h-1 justify-center rounded-t-xs bg-background pt-px @lg/pool:h-1.5 @lg/pool:py-px",
+                  fullHeightMarker && "@lg/pool:hidden",
                 )}
               >
                 <span className="w-0.5 rounded-full bg-foreground" />
@@ -525,11 +568,11 @@ function SegmentTriggers({
         </div>
         <span
           aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
+          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @lg/pool:hidden"
         >
           {index}
         </span>
-        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
+        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @lg/pool:flex">
           {showAccountName ? (
             <AccountName
               account={account}
@@ -600,7 +643,7 @@ function LegendRow({
       payload={payload}
       style={{ gridColumn: "1 / -1", gridRow: index + 1 }}
       render={<Button variant="ghost" size="compact" />}
-      className="min-w-0 @2xl/pool:hidden"
+      className="min-w-0 @lg/pool:hidden"
     >
       <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">
         <span
@@ -647,10 +690,12 @@ function PoolBar({
   pool,
   color,
   now,
+  compact = false,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
+  readonly compact?: boolean;
 }) {
   const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
   const gt = useGT();
@@ -671,17 +716,18 @@ function PoolBar({
               color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
               now={now}
               index={position + 1}
+              compact={compact && pool.columns.length === 1}
               showAccountName={pool.columns.length > 1}
             />
           ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
             <div
               key={member.account.key}
               style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-6 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
+              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @lg/pool:h-6 @lg/pool:justify-start @lg/pool:px-2 @lg/pool:text-xs"
             >
               <AccountName
                 account={member.account}
-                className="hidden min-w-0 truncate @2xl/pool:inline-flex"
+                className="hidden min-w-0 truncate @lg/pool:inline-flex"
               />
               {gt`$0 cap`}
             </div>
@@ -709,7 +755,7 @@ function PoolWindowCard({
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-4 gap-y-1.5 px-3 py-2 md:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="grid items-center gap-x-3 gap-y-1 px-3 py-1.5 md:grid-cols-[12rem_minmax(0,1fr)]">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         {label !== null ? (
           <span className="text-xs font-medium text-foreground">{label ?? pool.label}</span>
@@ -841,13 +887,13 @@ function QuotaSection({
   );
   const percent = tightest && usageLimitDisplayPercent(tightest.remaining, showUsed);
   return (
-    <section className="rounded-lg border border-border/60">
+    <section className="@container/limits border-b border-border/50">
       <Collapsible>
         <div className="flex items-center gap-1 pe-2">
           <h2 className="min-w-0 flex-1">
-            <CollapsibleTrigger className="group/limit flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-start hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <CollapsibleTrigger className="group/limit flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-1 text-start hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               {icon}
-              <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                 <span className="block truncate text-sm font-medium">{label}</span>
                 {count > 1 ? (
                   <span className="block truncate text-xs text-muted-foreground">
@@ -864,7 +910,7 @@ function QuotaSection({
                   </span>
                   <span
                     aria-hidden
-                    className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-muted md:block"
+                    className="hidden h-1 flex-1 overflow-hidden rounded-full bg-muted md:block"
                   >
                     <span
                       className="block h-full rounded-full"
@@ -897,10 +943,77 @@ function QuotaSection({
           {actions}
         </div>
         <CollapsiblePanel animate={false}>
-          <div className="divide-y divide-border/40 border-t border-border/60">{children}</div>
+          <div className="mb-1.5 rounded-md bg-muted/20">{children}</div>
         </CollapsiblePanel>
       </Collapsible>
     </section>
+  );
+}
+
+// Session and weekly limits replenish independently. Only pair buckets with known IDs.
+function antigravityFamily(window: LimitPoolWindow) {
+  if (
+    (window.kind === "session" && window.id === "gemini-5h") ||
+    (window.kind === "weekly" && window.id === "gemini-weekly")
+  )
+    return "gemini";
+  if (
+    (window.kind === "session" && window.id === "3p-5h") ||
+    (window.kind === "weekly" && window.id === "3p-weekly")
+  )
+    return "3p";
+  return null;
+}
+
+function AntigravityLimits({
+  windows,
+  color,
+  now,
+}: {
+  readonly windows: readonly LimitPoolWindow[];
+  readonly color: string;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const families = Map.groupBy(windows, antigravityFamily);
+  families.delete(null);
+  if (families.size === 0) return null;
+  return (
+    <table className="w-full table-fixed text-start text-xs">
+      <thead className="text-muted-foreground">
+        <tr>
+          <th className="w-1/4 px-2 pt-1 text-start font-normal">
+            {showUsed
+              ? gt({ context: "consumed usage" })`Used`
+              : gt({ context: "remaining usage" })`Left`}
+          </th>
+          <th className="px-2 pt-1 text-start font-normal">{gt`Session`}</th>
+          <th className="px-2 pt-1 text-start font-normal">{gt`Weekly`}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {Array.from(families, ([family, limits]) => (
+          <tr key={family}>
+            <th scope="row" className="px-2 text-start font-medium">
+              {family === "gemini" ? gt`Gemini` : gt`Claude + GPT`}
+            </th>
+            {(["session", "weekly"] as const).map((kind) => {
+              const window = limits.find((item) => item.kind === kind);
+              return (
+                <td key={kind} className="p-1">
+                  {window ? (
+                    <PoolBar pool={window} color={color} now={now} compact />
+                  ) : (
+                    <span className="px-2 text-muted-foreground">–</span>
+                  )}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -915,7 +1028,13 @@ function PoolSection({
 }) {
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool);
+  const gt = useGT();
+  const [showFable, setShowFable] = useShowFable();
+  const all = displayLimitWindows(pool);
+  const hasFable = all.some((window) => isFableQuota(pool.driver, window.id));
+  const windows =
+    showFable || !hasFable ? all : all.filter((window) => !isFableQuota(pool.driver, window.id));
+  const antigravity = pool.driver === "antigravity";
   const m = useMessages();
   return (
     <QuotaSection
@@ -933,7 +1052,13 @@ function PoolSection({
       now={now}
       color={color}
       summaries={windows.map((window) => ({
-        label: window.label,
+        label:
+          antigravity && antigravityFamily(window)
+            ? [
+                antigravityFamily(window) === "gemini" ? gt`Gemini` : gt`Claude + GPT`,
+                window.kind === "session" ? gt`Session` : gt`Weekly`,
+              ].join(" · ")
+            : window.label,
         remaining: window.remainingPercent,
         reset: window.resets.find(
           (reset) => reset.at > now && (window.columns.length === 1 || reset.restoresPercent > 0),
@@ -943,7 +1068,9 @@ function PoolSection({
         <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
       ))}
     >
+      {antigravity ? <AntigravityLimits windows={windows} color={color} now={now} /> : null}
       {windows.map((window) => {
+        if (antigravity && antigravityFamily(window)) return null;
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
@@ -957,6 +1084,17 @@ function PoolSection({
           />
         );
       })}
+      {hasFable ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="ms-1 mb-1"
+          onClick={() => setShowFable(!showFable)}
+        >
+          {showFable ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+          {showFable ? gt`Hide Fable` : gt`Show Fable`}
+        </Button>
+      ) : null}
     </QuotaSection>
   );
 }
@@ -981,7 +1119,7 @@ export function UsageLimitsPooled({
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
+    <div className="mx-auto flex w-full max-w-3xl flex-col">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
