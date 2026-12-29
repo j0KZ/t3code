@@ -463,7 +463,7 @@ function SegmentTriggers({
           <button
             type="button"
             aria-label={`${window.label}, ${segmentLabel}`}
-            className="flex min-h-7 w-full items-center gap-2 rounded px-1.5 text-xs tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-7 w-full items-center gap-1 rounded px-0.5 text-xs @sm/limits:gap-2 @sm/limits:px-1.5 tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
@@ -484,7 +484,7 @@ function SegmentTriggers({
             style={{ width: `${displayed}%`, backgroundColor: color }}
           />
         </span>
-        <span className="ms-auto truncate text-end text-2xs text-muted-foreground @sm/limits:w-16">
+        <span className="ms-auto text-end text-2xs text-muted-foreground @sm/limits:w-20">
           {refillIn}
         </span>
       </PopoverTrigger>
@@ -919,7 +919,7 @@ function QuotaSection({
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 font-medium md:w-20 md:text-end",
+                      "shrink-0 font-medium md:w-24 md:text-end",
                       tightest.remaining <= 10 && "text-error-foreground",
                     )}
                   >
@@ -1035,6 +1035,18 @@ function PoolSection({
   const windows =
     showFable || !hasFable ? all : all.filter((window) => !isFableQuota(pool.driver, window.id));
   const antigravity = pool.driver === "antigravity";
+  function windowLabel(window: LimitPoolWindow) {
+    const family = antigravity && antigravityFamily(window);
+    if (family) {
+      return [
+        family === "gemini" ? gt`Gemini` : gt`Claude + GPT`,
+        window.kind === "session" ? gt`Session` : gt`Weekly`,
+      ].join(" · ");
+    }
+    if (window.label === "Weekly") return gt`Weekly`;
+    if (window.label === "Session") return gt`Session`;
+    return window.label;
+  }
   const m = useMessages();
   return (
     <QuotaSection
@@ -1052,13 +1064,7 @@ function PoolSection({
       now={now}
       color={color}
       summaries={windows.map((window) => ({
-        label:
-          antigravity && antigravityFamily(window)
-            ? [
-                antigravityFamily(window) === "gemini" ? gt`Gemini` : gt`Claude + GPT`,
-                window.kind === "session" ? gt`Session` : gt`Weekly`,
-              ].join(" · ")
-            : window.label,
+        label: windowLabel(window),
         remaining: window.remainingPercent,
         reset: window.resets.find(
           (reset) => reset.at > now && (window.columns.length === 1 || reset.restoresPercent > 0),
@@ -1079,7 +1085,7 @@ function PoolSection({
             pool={window}
             color={color}
             now={now}
-            label={details?.label}
+            label={details ? details.label : windowLabel(window)}
             description={details?.description}
           />
         );
