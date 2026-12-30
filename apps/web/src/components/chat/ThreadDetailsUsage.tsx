@@ -26,6 +26,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { environmentPresentations } from "../../state/presentation";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -56,6 +57,7 @@ import {
   poolSources,
   resolveThreadDetailsLimits,
   threadUsageGroups,
+  remoteOllamaGroups,
 } from "./ThreadDetailsUsage.logic";
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
@@ -114,7 +116,11 @@ export function ThreadDetailsUsage({
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
   const [showFable] = useShowFable();
-  const groups = threadUsageGroups(providerInstanceId, providers, sources, resolved)
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const groups = [
+    ...threadUsageGroups(providerInstanceId, providers, sources, resolved),
+    ...remoteOllamaGroups(environmentId, presentations),
+  ]
     .map((group) => {
       const limits = group.windows
         .filter((window) => showFable || group.http || !isFableQuota(group.driver, window.id))
@@ -176,7 +182,7 @@ export function ThreadDetailsUsage({
             opensUsage
           />
         ) : null}
-        {groups.map(({ key, driver, label: name, accountLabel, limits, weeklyLimits }) => {
+        {groups.map(({ key, driver, label: name, accountLabel, limits, weeklyLimits, ollama }) => {
           const label =
             name ?? (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
           const [weekly] = weeklyLimits;
@@ -185,7 +191,7 @@ export function ThreadDetailsUsage({
           return (
             <Collapsible
               key={key}
-              open={!(collapsed[key] ?? (groups.length > 1 || Boolean(weekly)))}
+              open={!(collapsed[key] ?? (!ollama && (groups.length > 1 || Boolean(weekly))))}
               onOpenChange={(open) =>
                 setCollapsed((current) => ({ ...collapsedGroups(current), [key]: !open }))
               }

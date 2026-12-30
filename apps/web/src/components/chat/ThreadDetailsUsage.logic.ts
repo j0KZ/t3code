@@ -15,6 +15,7 @@ import {
   instanceHubs,
   sortUsageWindows,
   type LimitPoolWindow,
+  type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
@@ -61,6 +62,7 @@ interface UsageGroup {
   readonly windows: readonly (ServerProviderUsageWindow | LimitPoolWindow)[];
   readonly active: boolean;
   readonly http: boolean;
+  readonly ollama?: boolean;
 }
 
 // Read the same enabled, deduplicated accounts as Usage, scoped to this thread's host.
@@ -112,23 +114,65 @@ export function threadUsageGroups(
       http: false,
     });
   }
+  groups.push(...httpGroups(providerInstanceId, providers, sources));
+  return groups.sort((a, b) => Number(b.active) - Number(a.active));
+}
+
+// A single host can monitor Ollama Cloud for the whole fleet. Only read snapshots already
+// published by connected environments. Local provider IDs have no meaning on another host.
+export function remoteOllamaGroups(
+  environmentId: EnvironmentId,
+  presentations: ReadonlyMap<
+    EnvironmentId,
+    NonNullable<ReturnType<LimitPresentations["get"]>> & {
+      readonly connection: { readonly phase: string };
+    }
+  >,
+) {
+  const groups: UsageGroup[] = [];
+  for (const [id, { connection, entry, serverConfig }] of presentations) {
+    if (id === environmentId || connection.phase !== "connected" || !serverConfig) continue;
+    groups.push(
+      ...httpGroups(null, serverConfig.providers, serverConfig.usageLimitSources ?? [], {
+        id,
+        label: entry.target.label,
+      }),
+    );
+  }
+  return groups;
+}
+
+function httpGroups(
+  providerInstanceId: ProviderInstanceId | null,
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+  remote?: { id: EnvironmentId; label: string },
+) {
+  const groups: UsageGroup[] = [];
   for (const source of sources) {
     if (source.kind !== "http") continue;
     for (const account of source.quotaAccounts ?? []) {
       const provider = providers.find((p) => p.instanceId === account.providerInstanceId);
       if (provider?.enabled === false || account.windows.length === 0) continue;
+      const ollama = /\bollama\b/i.test(
+        [source.label, account.label, account.id, provider?.displayName].join(" "),
+      );
+      if (remote && (!ollama || source.error)) continue;
       groups.push({
-        key: JSON.stringify(["http", source.id, account.id]),
+        key: JSON.stringify(
+          remote ? ["http", remote.id, source.id, account.id] : ["http", source.id, account.id],
+        ),
         driver: provider?.driver,
-        label: provider?.displayName?.trim() || source.label,
-        accountLabel: account.label,
+        label: remote ? account.label : provider?.displayName?.trim() || source.label,
+        accountLabel: remote?.label ?? account.label,
         windows: account.windows,
         active: provider?.instanceId === providerInstanceId,
         http: true,
+        ollama,
       });
     }
   }
-  return groups.sort((a, b) => Number(b.active) - Number(a.active));
+  return groups;
 }
 
 export function nextPoolReset(window: LimitPoolWindow, now: number) {

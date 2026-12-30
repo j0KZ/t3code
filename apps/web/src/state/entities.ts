@@ -33,6 +33,7 @@ import type {
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -49,6 +50,7 @@ import { waitForAtomValue } from "./waitForAtomValue";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import {
   hasAnyThreadSubagents,
+  partitionProjectionSubagents,
   hasSettledDelegatedChild,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { quietThreadShellList, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
@@ -833,6 +835,39 @@ export function useReopenedRemoteTasks(ref: ScopedThreadRef | null): ReadonlySet
   return useAtomValue(
     ref === null ? EMPTY_NODE_ID_SET_ATOM : reopenedRemoteTasksAtomFamily(threadKey(ref)),
   );
+}
+
+/** Only follow work in this thread family. Reading cached outlines doesn't open child chats. */
+const threadMachinesAtomFamily = Atom.family((key: string) => {
+  const root = parseThreadKey(key);
+  return Atom.make((get) => {
+    const machines = new Map<EnvironmentId, string | undefined>([[root.environmentId, undefined]]);
+    const pending: ScopedThreadRef[] = [root];
+    const seen = new Set<string>();
+    for (const ref of pending) {
+      const id = threadKey(ref);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const outline = get(environmentThreadDetails.threadOutlineAtom(ref))?.projection;
+      if (!outline?.subagents.length) continue;
+      const reopened = get(reopenedRemoteTasksAtomFamily(id));
+      for (const task of partitionProjectionSubagents(outline).eligible) {
+        if (!isOrchestrationV2WorkActive(task.status) && !reopened.has(task.id)) continue;
+        const remote = task.remoteChild;
+        if (remote) {
+          if (!machines.has(remote.environmentId)) machines.set(remote.environmentId, remote.label);
+          pending.push({ environmentId: remote.environmentId, threadId: remote.threadId });
+        } else if (task.childThreadId) {
+          pending.push({ environmentId: ref.environmentId, threadId: task.childThreadId });
+        }
+      }
+    }
+    return machines;
+  }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`web-thread-machines:${key}`));
+});
+
+export function useThreadMachines(ref: ScopedThreadRef) {
+  return useAtomValue(threadMachinesAtomFamily(threadKey(ref)));
 }
 
 interface SubagentChild {

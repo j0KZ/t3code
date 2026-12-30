@@ -312,8 +312,9 @@ function updateComposerSettings(
   appAtomRegistry.set(atom, patch(appAtomRegistry.get(atom)));
 }
 
-export function stageThreadModel(ref: ThreadRef, modelSelection: ModelSelection) {
-  updateComposerSettings(ref, (current) => ({ ...current, modelSelection }));
+/** Stores a composer pick without applying it to the live thread. */
+export function setComposerModelSelection(ref: ThreadRef, modelSelection: ModelSelection) {
+  updateComposerSettings(ref, (current) => ({ ...current, modelSelection: { ...modelSelection } }));
 }
 
 /**
@@ -323,7 +324,7 @@ export function stageThreadModel(ref: ThreadRef, modelSelection: ModelSelection)
  */
 export function selectThreadModel(ref: ThreadRef, modelSelection: ModelSelection) {
   const pick = { ...modelSelection };
-  stageThreadModel(ref, pick);
+  updateComposerSettings(ref, (current) => ({ ...current, modelSelection: pick }));
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (thread?.modelSelection.instanceId !== pick.instanceId) return;
   void runAtomCommand(appAtomRegistry, threadEnvironment.setModelSelection, {

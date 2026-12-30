@@ -136,7 +136,7 @@ import {
 import { type PendingThreadMessage, threadPendingMessageAtom } from "../../state/threadOutbox.ts";
 import {
   composerSettingsAtom,
-  stageThreadModel,
+  setComposerModelSelection,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -2182,7 +2182,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           return false;
         }
         if (!insertComposerCitation(threadRef, citation)) return false;
-        stageThreadModel(threadRef, selection);
+        setComposerModelSelection(threadRef, selection);
         return true;
       },
       copyWorkRow: (request, onCopied) => {

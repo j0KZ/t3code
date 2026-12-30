@@ -5,6 +5,7 @@ import {
   summarizeHostStorage,
 } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   HostPressureLevel,
   HostResourcesSnapshot,
@@ -12,12 +13,13 @@ import type {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
-import { use, useState, useSyncExternalStore } from "react";
+import { use, useId, useState, useSyncExternalStore } from "react";
 
 import { isPageInView, subscribePageInView } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
+import { useThreadMachines } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -139,13 +141,9 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
-export function ThreadDetailsMachineLoad({
-  environmentId,
-}: {
-  readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
+/** One subscription per machine, even when several active agents share it. */
+export function ThreadDetailsMachineLoad(ref: ScopedThreadRef) {
+  const machines = useThreadMachines(ref);
   const hiddenThread = use(HiddenThreadContext);
   const view = useOwnerWindow();
   const inView = useSyncExternalStore(
@@ -153,24 +151,65 @@ export function ThreadDetailsMachineLoad({
     () => isPageInView(view),
   );
   const pollingActive = !hiddenThread && inView;
+  return (
+    <>
+      {Array.from(machines, ([environmentId, fallbackLabel]) => (
+        <MachineLoad
+          key={environmentId}
+          environmentId={environmentId}
+          fallbackLabel={fallbackLabel}
+          pollingActive={pollingActive}
+        />
+      ))}
+    </>
+  );
+}
+
+function MachineLoad({
+  environmentId,
+  fallbackLabel,
+  pollingActive,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly fallbackLabel: string | undefined;
+  readonly pollingActive: boolean;
+}) {
+  const gt = useGT();
+  const headingId = useId();
+  const presentation = useAtomValue(environmentPresentations.presentationsAtom, (entries) =>
+    entries.get(environmentId),
+  );
+  const connected = presentation?.connection.phase === "connected";
+  const label = presentation?.entry.target.label || fallbackLabel || gt`Machine load`;
   const result = useAtomValue(
-    pollingActive
+    pollingActive && presentation !== undefined
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })
       : IDLE_HOST_RESOURCES_ATOM,
   );
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
     pressures.get(environmentId),
   );
-  const connected = useAtomValue(
-    environmentPresentations.presentationsAtom,
-    (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
-  );
   // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges
   // stay hidden until a sample newer than the one held when the connection dropped arrives.
   const sample = result._tag === "Success" ? result.value : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
-  if (!connected || sample === null || sample === staleSample) return null;
+  if (!pollingActive) return null;
+  if (!connected || sample === null || sample === staleSample) {
+    return (
+      <ThreadDetailsSection
+        headingId={headingId}
+        title={label}
+        actions={
+          <span className="text-xs text-muted-foreground">
+            {!connected ? gt`Offline` : result._tag === "Failure" ? gt`Unavailable` : gt`Loading…`}
+          </span>
+        }
+      >
+        {null}
+      </ThreadDetailsSection>
+    );
+  }
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
@@ -178,12 +217,7 @@ export function ThreadDetailsMachineLoad({
   const ioTone = toneOf(pressure?.io);
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
-    <ThreadDetailsSection
-      headingId="thread-details-machine-load-heading"
-      title={gt`Machine load`}
-      showHeading={false}
-      data-thread-details-compact-rows
-    >
+    <ThreadDetailsSection headingId={headingId} title={label} data-thread-details-compact-rows>
       <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
           label={gt({ context: "machine load row label" })`CPU`}
@@ -242,7 +276,16 @@ export function ThreadDetailsMachineLoad({
               />
             }
           />
-        ) : null}
+        ) : (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`Disk`}
+            fill={null}
+            tone={null}
+            muted
+            value={gt`Unavailable`}
+            tooltip={gt`Unavailable`}
+          />
+        )}
         {ioTone !== null ? (
           <UsageRow
             label={gt({ context: "machine load row label" })`Disk I/O`}

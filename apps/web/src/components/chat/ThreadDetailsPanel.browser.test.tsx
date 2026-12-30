@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -224,7 +225,10 @@ import { PopoverCreateHandle } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
-import { MachineTemperatures } from "./ThreadDetailsMachineLoad";
+import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
+import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
+import { MachineTemperatures, ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
@@ -602,4 +606,99 @@ it("shows the hottest sensor and discloses every available reading", async () =>
   await expect.element(missing).toBeVisible();
   await missing.hover();
   await expect.element(page.getByText("Update the server to enable it.")).toBeVisible();
+});
+
+it("shows each working machine once, follows nested agents and ignores completed or rolled-back work", async () => {
+  const ref = (id: string) => ({
+    environmentId: EnvironmentId.make(id),
+    threadId: ThreadId.make(id),
+  });
+  const root = ref("wsl");
+  const mac = ref("mac");
+  const win = ref("win");
+  const server = ref("server");
+  const task = (child: ScopedThreadRef, status = "running", runId = "live") => ({
+    id: child.threadId,
+    remoteChild: { ...child, label: child.environmentId },
+    childThreadId: null,
+    status,
+    runId,
+    completedAt: status === "completed" ? 1 : null,
+  });
+  const outline = (...subagents: ReturnType<typeof task>[]) => ({
+    projection: { subagents, runs: [{ id: "rollback", status: "rolled_back" }] },
+  });
+  const host = (cpu: number, celsius: number) =>
+    AsyncResult.success({
+      sampledAt: 1,
+      cpuUtilization: cpu,
+      cpuCount: 8,
+      totalMemoryBytes: 16 * 1024 ** 3,
+      availableMemoryBytes: 8 * 1024 ** 3,
+      diskTotalBytes: 512 * 1024 ** 3,
+      diskFreeBytes: 256 * 1024 ** 3,
+      temperatures: [{ label: "CPU", celsius }],
+    });
+  const options = { skipInitialRun: true };
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        environmentPresentations.presentationsAtom,
+        new Map(
+          [root, mac, win, server].map(({ environmentId: id }) => [
+            id,
+            {
+              entry: { target: { label: id } },
+              connection: { phase: id === "win" ? "disconnected" : "connected" },
+            },
+          ]),
+        ),
+        options,
+      ],
+      [
+        environmentThreadDetails.threadOutlineAtom(root),
+        outline(
+          task(mac),
+          task({ ...mac, threadId: ThreadId.make("second") }),
+          task(server, "completed"),
+          task(ref("gone"), "running", "rollback"),
+        ),
+        options,
+      ],
+      [environmentThreadDetails.threadOutlineAtom(mac), outline(task(win), task(root)), options],
+      [environmentThreadShells.quietThreadShellAtom(server), null, options],
+      [
+        serverEnvironment.liveHostResources({ environmentId: root.environmentId, input: {} }),
+        host(0.33, 51),
+        options,
+      ],
+      [
+        serverEnvironment.liveHostResources({ environmentId: mac.environmentId, input: {} }),
+        host(0.72, 69),
+        options,
+      ],
+      [
+        serverEnvironment.liveHostResources({ environmentId: win.environmentId, input: {} }),
+        host(0.01, 35),
+        options,
+      ],
+    ],
+  });
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <ThreadDetailsMachineLoad {...root} />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("heading", { name: "mac" })).toBeVisible();
+  await expect.element(screen.getByText("33%")).toBeVisible();
+  await expect.element(screen.getByText("72%")).toBeVisible();
+  await expect.element(screen.getByText("CPU 69 °C")).toBeVisible();
+  await expect.element(screen.getByText("Offline")).toBeVisible();
+  expect(screen.getByText("CPU 35 °C").query()).toBeNull();
+  expect(
+    screen
+      .getByRole("heading")
+      .all()
+      .map((el) => el.element().textContent),
+  ).toEqual(["wsl", "mac", "win"]);
 });

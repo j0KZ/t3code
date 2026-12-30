@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
@@ -8,6 +9,7 @@ import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  remoteOllamaGroups,
   poolSources,
   resolveThreadDetailsLimits,
   threadUsageGroups,
@@ -157,4 +159,39 @@ it("keeps enabled logins and standalone HTTP quotas on the card across model swi
       (group) => group.windows[0]?.usedPercent,
     ),
   ).toEqual([12, 89, 31, 72]);
+});
+
+it("reads Ollama from its connected monitoring host without borrowing the current provider", () => {
+  const local = EnvironmentId.make("wsl");
+  const server = EnvironmentId.make("server");
+  const source: UsageLimitSourceSnapshot = {
+    id: UsageLimitSourceId.make("http-127.0.0.1-11439"),
+    kind: "http",
+    label: "Ollama quota",
+    checkedAt,
+    accounts: [],
+    quotaAccounts: [{ id: "ollama-cloud", label: "Ollama Cloud", windows: limitsAt(14).windows }],
+  };
+  const host = (phase: string, sources: readonly UsageLimitSourceSnapshot[]) => ({
+    entry: { target: { label: "Server" } },
+    connection: { phase },
+    serverConfig: { providers: [], usageLimitSources: sources },
+  });
+  const unrelated = {
+    ...source,
+    label: "Different quota",
+    quotaAccounts: [{ id: "a", label: "Cloud", windows: limitsAt(41).windows }],
+  };
+  const shown = remoteOllamaGroups(
+    local,
+    new Map([
+      [local, host("connected", [source])],
+      [server, host("connected", [source, unrelated])],
+      [EnvironmentId.make("mac"), host("offline", [source])],
+      [EnvironmentId.make("win"), host("connected", [{ ...source, error: "stale" }])],
+    ]),
+  );
+  expect(shown).toMatchObject([
+    { label: "Ollama Cloud", accountLabel: "Server", ollama: true, windows: [{ usedPercent: 14 }] },
+  ]);
 });
