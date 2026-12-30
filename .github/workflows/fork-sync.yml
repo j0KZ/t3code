@@ -1,4 +1,4 @@
-name: Sync stable T3 Code
+name: Sync T3 Code development
 on:
   schedule:
     - cron: "17 7 * * *"
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-stable-main
+  group: fork-sync-main
   cancel-in-progress: false
 
 jobs:
@@ -17,19 +17,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      sha: ${{ steps.release.outputs.sha }}
-      update: ${{ steps.release.outputs.update }}
+      sha: ${{ steps.snapshot.outputs.sha }}
+      update: ${{ steps.snapshot.outputs.update }}
     steps:
-      - name: Find the latest published stable release
-        id: release
+      - name: Pin the current upstream main commit
+        id: snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(gh api repos/pingdotgg/t3code/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          sha=$(gh api "repos/pingdotgg/t3code/commits/$tag" --jq .sha)
+          sha=$(gh api repos/pingdotgg/t3code/git/ref/heads/main --jq '.object.sha')
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$sha?per_page=1" --jq .status)
           case "$status" in
@@ -37,8 +34,8 @@ jobs:
             ahead|diverged) update=true ;;
             *) exit 1 ;;
           esac
-          printf 'tag=%s\nsha=%s\nupdate=%s\n' "$tag" "$sha" "$update" >> "$GITHUB_OUTPUT"
-          echo "Upstream $tag ($sha) is $status relative to fork main ($GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"
+          printf 'sha=%s\nupdate=%s\n' "$sha" "$update" >> "$GITHUB_OUTPUT"
+          echo "Upstream main ($sha) is $status relative to fork main ($GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: upstream
@@ -60,10 +57,9 @@ jobs:
         if: needs.upstream.outputs.update == 'true'
         id: merge
         env:
-          TAG: ${{ needs.upstream.outputs.tag }}
-          RELEASE_SHA: ${{ needs.upstream.outputs.sha }}
+          UPSTREAM_SHA: ${{ needs.upstream.outputs.sha }}
         run: |
-          bash .github/scripts/merge-stable.sh
+          bash .github/scripts/merge-upstream.sh
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
@@ -74,12 +70,17 @@ jobs:
       - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - name: Check the features retained by the fork
         env:
+          TESTED_TREE: ${{ steps.merge.outputs.tree }}
           GOMAXPROCS: "2"
           GOMEMLIMIT: 2400MiB
           RAYON_NUM_THREADS: "2"
         run: |
           git show "$GITHUB_SHA:.github/scripts/check-fork.sh" > "$RUNNER_TEMP/check-fork.sh"
           bash "$RUNNER_TEMP/check-fork.sh"
+          git diff --exit-code
+          if [[ -n "$TESTED_TREE" ]]; then
+            test "$(git write-tree)" = "$TESTED_TREE"
+          fi
 
   publish:
     needs: [upstream, test]
@@ -98,13 +99,13 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Recreate the tested tree on a clean runner and fast-forward main
         env:
-          TAG: ${{ needs.upstream.outputs.tag }}
-          RELEASE_SHA: ${{ needs.upstream.outputs.sha }}
+          UPSTREAM_SHA: ${{ needs.upstream.outputs.sha }}
           TESTED_TREE: ${{ needs.test.outputs.tree }}
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          bash .github/scripts/merge-stable.sh
+          bash .github/scripts/merge-upstream.sh
           test "$(git write-tree)" = "$TESTED_TREE"
-          git commit -m "chore(fork): sync stable T3 Code $TAG"
+          git commit -m "chore(fork): sync T3 main $UPSTREAM_SHA (run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT)"
+          test "$(git rev-parse HEAD^{tree})" = "$TESTED_TREE"
           git push origin HEAD:refs/heads/main

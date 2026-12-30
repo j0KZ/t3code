@@ -14,10 +14,10 @@ Open the thread details and find **Temperature** under machine load. The hottest
 
 The server samples on demand and reuses readings for 15 seconds. Missing or invalid sensors are omitted. No driver installation or administrative permissions are requested. An older server omits the temperature row.
 
-## Stable updates
+## Automatic development updates
 
-[Sync stable T3 Code](https://github.com/j0KZ/t3code/actions/workflows/fork-sync.yml) checks the latest published upstream stable release daily at 07:17 UTC. **Run workflow** on `main` also runs the regression suite when the release is already included. The initial base already includes commits after v0.1.18.
+[Sync T3 Code development](https://github.com/j0KZ/t3code/actions/workflows/fork-sync.yml) checks the official `pingdotgg/t3code` main branch daily at 07:17 UTC. **Run workflow** on the fork’s `main` starts an extra check. When there is nothing new, scheduled checks skip the tests and manual checks still run them.
 
-New releases are merged into a temporary checkout. The [fork checks](.github/scripts/check-fork.sh) verify types, lint, translations and regression tests for the fork features. A separate job repeats the merge from the original commit and checks that the Git tree matches before pushing. A conflict, failed check, moved tag or intervening push leaves the branch unchanged. Review the failed run and resolve conflicts on a branch. Workflow files stay under manual review.
+Each run pins one upstream commit. A temporary merge runs the [fork checks](.github/scripts/check-fork.sh) for types, lint, translations and feature regressions. A separate job recreates the merge and verifies that the tree matches before advancing the fork. New upstream commits wait for the next run. A merge conflict, a failed check or a concurrent change to the fork stops publication. Workflows and sync scripts stay under manual review.
 
-This updates the source branch. Build and install the fork separately on the clients and servers you use. No binaries are published by this workflow.
+The merge records the upstream commit and the GitHub Actions run and attempt. The local fleet updater checks this evidence before building. Different development builds can share a package version, so each build includes the fork commit prefix. Local installation also requires a successful build and isolated startup checks. This workflow publishes source only.

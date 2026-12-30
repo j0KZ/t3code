@@ -20,6 +20,26 @@ tests=(
   packages/client-runtime/src/providersMatrix.test.ts
   packages/shared/src/assistantCitations.test.ts
   packages/shared/src/usageLimits.test.ts
+  # Development snapshots can change provider behavior and database migrations before a release.
+  apps/server/src/mcp/OrchestratorMcpService.test.ts
+  apps/server/src/mcp/toolkits/project/handlers.test.ts
+  apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapter.test.ts
+  apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts
+  apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts
+  apps/server/src/orchestration-v2/ProjectionRecovery.test.ts
+  apps/server/src/orchestration-v2/ThreadManagementService.test.ts
+  apps/server/src/orchestration-v2/runtimeLayer.test.ts
+  apps/server/src/provider/AntigravityProvider.test.ts
+  apps/server/src/provider/acp/AntigravitySessionShell.test.ts
+  apps/server/src/provider/acp/AntigravityTurnOutcome.test.ts
+  apps/server/src/provider/antigravityAuthSupport.test.ts
+  apps/server/src/textGeneration/AntigravityTextGeneration.test.ts
+  apps/web/src/components/chat/MessagesTimeline.logic.test.ts
+  packages/client-runtime/src/state/orchestrationV2Projection.test.ts
+  packages/client-runtime/src/work-log/threadFeed.test.ts
+  packages/provider-acp/src/server/SharedAcpProcess.test.ts
+  packages/provider-core/src/server/lazyAdapter.test.ts
+  apps/server/src/persistence/Migrations.test.ts
 )
 sources=(
   apps/mobile-nitro/src/features/thread/{ThreadScreen,Timeline}.tsx
