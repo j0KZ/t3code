@@ -8,12 +8,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-sync-main
+  group: fork-sync-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   upstream:
-    if: github.repository == 'j0KZ/t3code' && github.ref == 'refs/heads/main'
+    # Dispatching another branch only tests it. Publishing stays limited to main.
+    if: github.repository == 'j0KZ/t3code' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -34,16 +35,23 @@ jobs:
             ahead|diverged) update=true ;;
             *) exit 1 ;;
           esac
+          [[ "$GITHUB_REF" == refs/heads/main ]] || update=false
           printf 'sha=%s\nupdate=%s\n' "$sha" "$update" >> "$GITHUB_OUTPUT"
           echo "Upstream main ($sha) is $status relative to fork main ($GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"
 
-  test:
+  checks:
     needs: upstream
     if: needs.upstream.outputs.update == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [static, web, other]
     outputs:
-      tree: ${{ steps.merge.outputs.tree }}
+      tree_static: ${{ steps.merge.outputs.tree_static }}
+      tree_web: ${{ steps.merge.outputs.tree_web }}
+      tree_other: ${{ steps.merge.outputs.tree_other }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -58,33 +66,58 @@ jobs:
         id: merge
         env:
           UPSTREAM_SHA: ${{ needs.upstream.outputs.sha }}
+          PART: ${{ matrix.part }}
         run: |
           bash .github/scripts/merge-upstream.sh
-          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          tree=$(git write-tree)
+          printf 'tree=%s\ntree_%s=%s\n' "$tree" "$PART" "$tree" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
           cache: false
           run-install: false
       - run: vp i --frozen-lockfile
-      - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - if: matrix.part == 'web'
+        run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - name: Check the features retained by the fork
         env:
           TESTED_TREE: ${{ steps.merge.outputs.tree }}
+          RESOLVED_FILES: ${{ steps.merge.outputs.resolved }}
+          PART: ${{ matrix.part }}
           GOMAXPROCS: "2"
           GOMEMLIMIT: 2400MiB
           RAYON_NUM_THREADS: "2"
         run: |
           git show "$GITHUB_SHA:.github/scripts/check-fork.sh" > "$RUNNER_TEMP/check-fork.sh"
-          bash "$RUNNER_TEMP/check-fork.sh"
+          bash "$RUNNER_TEMP/check-fork.sh" "$PART"
           git diff --exit-code
           if [[ -n "$TESTED_TREE" ]]; then
             test "$(git write-tree)" = "$TESTED_TREE"
           fi
 
+  # The installer requires exactly one successful job named `test`.
+  test:
+    needs: [upstream, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ needs.checks.outputs.tree_static }}
+    steps:
+      - name: Require every part to have tested the same tree
+        env:
+          UPDATE: ${{ needs.upstream.outputs.update }}
+          STATIC: ${{ needs.checks.outputs.tree_static }}
+          WEB: ${{ needs.checks.outputs.tree_web }}
+          OTHER: ${{ needs.checks.outputs.tree_other }}
+        run: |
+          set -euo pipefail
+          test "$STATIC" = "$WEB"
+          test "$STATIC" = "$OTHER"
+          [[ "$UPDATE" != true || "$STATIC" =~ ^[0-9a-f]{40}$ ]]
+
   publish:
     needs: [upstream, test]
-    if: needs.upstream.outputs.update == 'true' && needs.test.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.upstream.outputs.update == 'true' && needs.test.result == 'success'
     permissions:
       contents: write
     runs-on: ubuntu-latest

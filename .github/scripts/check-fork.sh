@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
+# Runs everything, or one independent part so CI can run them side by side.
 set -euo pipefail
+part=${1:-all}
+[[ "$part" =~ ^(all|static|web|other)$ ]]
 tests=(
   apps/web/src/components/ChatView.browser.test.tsx
   apps/web/src/components/ChatView.logic.browser.test.ts
@@ -61,6 +64,21 @@ sources=(
 for file in "${sources[@]}" "${tests[@]}"; do
   test -f "$file" || { echo "Missing regression target $file" >&2; exit 1; }
 done
-vp exec effect-tsgo vp check "${sources[@]}" "${tests[@]}"
-vp run i18n:check apps/web apps/mobile
-vp test run --maxWorkers=1 "${tests[@]}"
+if [[ "$part" == all || "$part" == static ]]; then
+  # Files whose imports the sync merged by itself get the same type check.
+  mapfile -t resolved < <(printf '%s' "${RESOLVED_FILES:-}" | sed '/^$/d')
+  node --test .github/scripts/resolve-import-conflicts.test.mjs
+  vp exec effect-tsgo vp check "${sources[@]}" "${tests[@]}" "${resolved[@]}"
+  vp run i18n:check apps/web apps/mobile
+fi
+selected=()
+for file in "${tests[@]}"; do
+  case "$part:$file" in
+    all:* | web:apps/web/*) selected+=("$file") ;;
+    web:* | static:* | other:apps/web/*) ;;
+    other:*) selected+=("$file") ;;
+  esac
+done
+if [[ ${#selected[@]} -gt 0 ]]; then
+  vp test run --maxWorkers=1 "${selected[@]}"
+fi
